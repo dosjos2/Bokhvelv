@@ -1,6 +1,6 @@
 # Bokhvelv
 
-En privat, lokal bokoversikt bygget med ASP.NET Core 8. Prosjektet er et førsteutkast: biblioteket lagres i `App_Data`, og webgrensesnittet er tilgjengelig på localhost.
+En privat, lokal bokoversikt bygget med ASP.NET Core 8. Biblioteket lagres i `App_Data`, og webgrensesnittet er tilgjengelig på localhost.
 
 ## Kjør lokalt
 
@@ -42,21 +42,20 @@ dotnet run
 - `Gmail:*`: SMTP-oppsett for Send til Kindle.
 - `Mcp:Enabled` (standard `true`) og `Mcp:ApiKey`: MCP-endepunktet for bokverktøy.
 
-## Funksjoner i utkastet
+## Funksjoner
 
-- «Leser nå» fremhever én aktiv bok i biblioteket. Velg boken i bokskjemaet eller med «Les nå» i lesekøen. Kortet lar deg avslutte lesingen eller markere boken som lest med inneværende leseår.
-- Årsstatistikken viser gjennomsnittlig sider per kalenderdag hittil i år og median sidetall for bøker lest i år. Bare kjente, positive sidetall inngår; dager telles fra 1. januar til og med i dag.
-- Legg til og rediger bøker, søk/sorter etter tittel, forfatter, sjanger og sidetall, grupper etter forfatter eller serie, og marker lest/ulest og e-bok/fysisk/begge.
-- Søk opp metadata fra Google Books med Open Library som reservekilde ved kvote-/tjenestefeil, og skann ISBN-13-strekkoder i en nettleser med kameratilgang.
-- Open Library-oppslag inkluderer sidetall når tjenesten har dem. **Synk Open Library** oppdaterer tilgjengelige metadata for bøkene i biblioteket og viser fremdrift; synkroniseringen går med omtrent ett oppslag per sekund for å følge tjenestens retningslinjer.
-- Statistikksiden oppsummerer leste bøker, sidetall for leste bøker og hele samlingen, lesestatus, formater, forfattere og sjangre. Summer for sidetall bygger på metadata som er registrert i biblioteket.
-- Filtrer hovedbiblioteket på alle bøker, bare leste eller bare uleste.
-- EPUB-opplastinger deles automatisk i små parallelle batcher. Enkeltfiler opp til 240 MB støttes.
-- Coverbilder fra Open Library og Google Books lagres lokalt i `App_Data/covers` når bøker lagres, og eksisterende coverbilder caches automatisk. Nettleseren bruker deretter de lokale bildene.
-- Importer EPUB-filer fra maskinen, en synkronisert Drive-mappe eller direkte fra en valgt Google Drive-mappe og undermapper. Metadata behandles parallelt, ISBN kan suppleres fra nettkilder, og like titler med samme forfatter hoppes over. EPUB-filnavn beholdes, og ved navnekollisjon legges et løpenummer til før filtypen.
-- Importer en CSV-liste fra et annet bibliotek eller et regneark. Forventede kolonner er `title` (eller `name`), `author`, `isbn`, `genre`, `format` og `read`.
-- Importer en Kindle-bokliste fra en Amazon-CSV. Bøker merkes som Kindle-bøker og kan vises med Kindle-filteret; eksisterende titler kobles til i stedet for å dupliseres.
-- Opprett ønskelister, marker utvalgte ebøker og send til en Kindle-adresse i Gmail-batcher.
+- **Bibliotek:** legg til og rediger bøker, søk og sorter (tittel, forfatter, sjanger, sidetall, rating), filtrer på lest/ulest, e-bok/fysisk/begge og Kindle, og grupper etter forfatter eller serie. Hold oversikt over utlån (hvem, når og frist).
+- **Leser nå:** opptil tre bøker om gangen vises som en vifte av omslag. Fyll inn «Nåværende side» under «Vis bok» for å få en grønn fremdriftsbar. Du kan avslutte lesingen eller markere boken som lest.
+- **Lesekø:** dra bøker mellom ti tiers, bruk pilene eller «Flytt til…», og la appen sortere køen automatisk ut fra smaken din. Bøker kan startes direkte fra køen.
+- **Bokforslag:** forslag til neste bok med matchprosent, begrunnelser og stemningsfilter.
+- **Godkjenning og rangering:** nye bøker kan ligge til godkjenning, og bøker kan merkes som «ikke interessante». Egen rangeringsside.
+- **Lister:** opprett lister (for eksempel ønskeliste), marker utvalgte e-bøker og send dem til en Kindle-adresse via Gmail.
+- **Statistikk:** lest/ulest, sider lest per år, sider per dag og median sidetall i år, formater, forfattere og sjangre, med mulighet til å bla ned i tallene.
+- **Metadata:** oppslag mot Google Books med Open Library som reserve, supplert med populæritet, serier og serienummer. Synk Open Library, og en egen side for bøker som mangler metadata eller sidetall. Skann ISBN-strekkoder med kamera.
+- **Omslag:** omslagsbilder lagres lokalt i `App_Data/covers`, og manglende omslag hentes automatisk.
+- **Import:** EPUB-filer fra maskinen eller Google Drive (mapper og undermapper), CSV fra regneark eller andre biblioteker, og Kindle-bokliste fra Amazon-CSV. Duplikater oppdages og hoppes over.
+- **Eksport og sikkerhetskopi:** eksporter utvalgte bøker som CSV, last ned alle JSON-filene som zip, og gjenopprett fra zip eller JSON.
+- **Innlogging og MCP:** valgfri innlogging med Google (begrenset til `Authentication:AllowedEmails`), og et MCP-endepunkt med bokverktøy som beskyttes med `Mcp:ApiKey`.
 
 ## Metadata og importbegrensninger
 
@@ -93,4 +92,4 @@ Google krever tofaktorautentisering for App Passwords, og anbefaler «Sign in wi
 
 EPUB-posisjoner er ikke en standardisert verdi i EPUB-filer og varierer mellom leseapper. Feltet kan fylles inn manuelt; ISBN, sidetall og annen metadata hentes når kilden har dem.
 
-Dette utkastet er for personlig bruk på localhost, ikke eksponering på internett: det har ikke brukerinnlogging, flerbrukerstøtte eller kryptert datalager. Kameraskanning krever kameratilgang, og BarcodeDetector-støtte varierer mellom nettlesere; ISBN kan også tastes inn manuelt.
+Appen er laget for personlig bruk og har ikke flerbrukerstøtte eller kryptert datalager; slå på Google-innlogging og sett opp tilgangsliste før du eksponerer den på internett. Kameraskanning krever kameratilgang, og BarcodeDetector-støtte varierer mellom nettlesere; ISBN kan også tastes inn manuelt.
