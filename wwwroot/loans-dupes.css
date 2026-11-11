@@ -1,0 +1,17 @@
+.loan-badge {
+  display: inline-block;
+  margin: 2px 0;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgba(120, 120, 120, 0.15);
+  font-size: 0.75rem;
+}
+
+.loan-card.overdue {
+  border-color: #c62828;
+}
+
+.loan-card.overdue .duplicate-row > span:first-child {
+  color: #c62828;
+  font-weight: 600;
+}

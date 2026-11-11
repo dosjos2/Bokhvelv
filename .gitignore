@@ -1,0 +1,9 @@
+bin/
+obj/
+App_Data/
+.vs/
+appsettings.json
+appsettings.Development.json
+Properties/PublishProfiles/
+Properties/*.PublishSettings
+*.user

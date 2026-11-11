@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="no">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#5b4bc4">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/icon-192.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Bokhylle">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <title>Bokhylle — ditt private bokbibliotek</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/base.css?v=20261104-pop2">
+  <link rel="stylesheet" href="/styles.css?v=20261111-progress2">
+  <link rel="stylesheet" href="insights.css?v=3">
+  <link rel="stylesheet" href="loans-dupes.css">
+  <link rel="stylesheet" href="suggestion.css?v=11">  <link rel="stylesheet" href="series.css?v=2">
+</head>
+<body>
+  <aside class="sidebar">
+    <a class="brand" href="#"><span class="brand-icon">B</span><span>Bokhylle<small>DITT PRIVATE BIBLIOTEK</small></span></a>
+    <div class="nav-label">BIBLIOTEK</div>
+    <button class="nav-link active" data-view="library"><span>▤</span> Alle bøker <i id="bookCount">0</i></button>
+    <button class="nav-link" data-view="approval"><span>✓</span> Til godkjenning <i id="approvalCount">0</i></button>
+    <button class="nav-link" data-view="notInteresting"><span>⊘</span> Ikke interessante bøker <i id="notInterestingCount">0</i></button>
+    <button class="nav-link" data-view="readingQueue"><span>☷</span> Lesekø <i id="readingQueueCount">0</i></button>
+    <button class="nav-link" data-view="ratings"><span>★</span> Rangering</button>
+    <button class="nav-link" data-view="groups"><span>▦</span> Forfattere &amp; serier</button>
+    <button class="nav-link" data-view="statistics"><span>▥</span> Statistikk</button>
+    <button class="nav-link" data-view="openlibraryReview"><span>↻</span> Usynkroniserte <i id="openLibraryUnmatchedCount">0</i></button>
+    <button class="nav-link" data-view="wishlist"><span>♡</span> Lister</button>
+    <div class="side-spacer"></div>
+    <button class="nav-link" id="importOpen" type="button" title="Importer bøker"><span>⇧</span> Importer bøker</button>
+    <button class="nav-link" id="authButton" type="button"><span>⎆</span> <b>Logg inn med Google</b></button>
+    <div class="sync-card"><span class="sync-dot"></span><div><b>Lokal lagring</b><small>Bøkene dine blir på denne maskinen</small></div></div>
+    <div class="sidebar-bottom">Laget for bokelskere <span>✳</span></div>
+  </aside>
+  <main class="main">
+    <section class="page-heading">
+      <div><div class="eyebrow">BOKSAMLINGEN DIN</div><h1 id="pageTitle">Et hjem for alle bøkene dine.</h1><p id="pageSubtitle">Samlet på ett sted, uansett hvor du fant dem.</p></div>
+      <div class="page-heading-actions"><button class="quiet-button" id="scanButton">▣ <span>Skann strekkode</span></button><button class="primary-button" id="addBook">＋ <span>Legg til bok</span></button></div>
+    </section>
+    <section class="stats">
+      <article class="stat-card"><span class="stat-icon lavender">▤</span><div><small>ALLE BØKER</small><strong id="statBooks">0</strong></div></article>
+      <article class="stat-card"><span class="stat-icon green">✓</span><div><small>LEST</small><strong id="statRead">0</strong></div></article>
+      <article class="stat-card"><span class="stat-icon peach">◉</span><div><small>EBØKER</small><strong id="statEbooks">0</strong></div></article>
+      <article class="stat-card"><span class="stat-icon yellow">▣</span><div><small>FYSISKE BØKER</small><strong id="statPhysicalBooks">0</strong></div></article>
+    </section>
+    <section id="libraryView">
+      <div class="hero-row">
+        <section id="currentlyReading" class="currently-reading" aria-label="Leser nå"></section>
+        <aside id="nextBookSuggestion" class="next-book" aria-label="Forslag til neste bok"></aside>
+      </div>
+      <div class="section-title"><div><h2>Biblioteket ditt</h2><p>En oversikt over samlingen din.</p></div></div>
+      <div class="toolbar">
+        <div class="toolbar-actions">
+          <label class="search-box"><span>⌕</span><input id="search" type="search" list="searchSuggestions" autocomplete="off" placeholder="Søk på tittel, forfatter, serie eller sjanger"><datalist id="searchSuggestions"></datalist></label>
+          <button class="quiet-button" id="exportButton">⇩ <span>Eksporter</span></button>
+          <button class="quiet-button" id="backupDownloadButton" title="Last ned alle JSON-filene som zip">⇩ <span>Sikkerhetskopi</span></button>
+          <button class="quiet-button" id="backupRestoreButton" title="Gjenopprett fra zip eller JSON-filer">⇧ <span>Gjenopprett</span></button>
+          <input id="backupRestoreFile" type="file" accept=".zip,.json" multiple hidden>
+        </div>
+        <div class="toolbar-filters">
+          <select id="sortSelect" aria-label="Sorter bøker"><option value="title">Tittel A–Å</option><option value="author">Forfatter A–Å</option><option value="genre">Sjanger</option><option value="pages">Sidetall</option><option value="rating">Rating (høyest først)</option></select>
+          <select id="readFilter" aria-label="Filtrer etter lesestatus"><option value="all">Lest og ulest</option><option value="read">Kun lest</option><option value="unread">Kun ulest</option></select>
+          <select id="formatFilter" aria-label="Filtrer etter format"><option value="all">Alle formater</option><option value="Physical">Fysiske bøker</option><option value="Ebook">E-bøker</option><option value="Both">Begge deler</option></select>
+          <select id="genreFilter" aria-label="Filtrer etter sjanger"><option value="all">Alle sjangre</option></select>
+          <select id="groupSelect" aria-label="Grupper bøker"><option value="none">Ingen gruppering</option><option value="author">Grupper etter forfatter</option><option value="series">Grupper etter serie</option></select>
+        </div>
+      </div>
+      <div id="statisticsDrilldown" class="notice statistics-drilldown hidden" role="status"><span id="statisticsDrilldownLabel"></span><button id="clearStatisticsDrilldown" type="button" class="text-button">Fjern filter</button></div>
+      <p id="shownBookCount" class="muted" role="status"></p>
+      <div id="selectionBar" class="selection-bar hidden"><span id="selectedCount">0 valgt</span><button id="selectAllShown" class="text-button">Velg alle viste</button><select id="bulkAction" aria-label="Handling på valgte bøker"><option value="">Handling på valgte…</option><option value="read">Marker som lest</option><option value="unread">Marker som ulest</option><option value="format">Sett format…</option><option value="genre">Sett sjanger…</option><option value="addGenre">Legg til sjanger…</option><option value="series">Sett serie…</option><option value="notInteresting">Marker som ikke interessant</option><option value="delete">Slett</option></select><button id="bulkApply" class="quiet-button">Utfør</button><button id="sendButton" class="quiet-button">⇧ Send til Kindle</button><button id="clearSelection" class="text-button">Fjern valg</button></div>
+      <div id="bookGrid" class="book-grid"></div>
+      <div id="emptyState" class="empty-state"><span>✳</span><h3>Biblioteket ditt begynner her</h3><p>Legg til en bok, importer EPUB-filene dine eller søk opp en tittel.</p><button class="primary-button" id="emptyAdd">＋ Legg til den første boken</button></div>
+    </section>
+    <section id="notInterestingView" class="hidden">
+      <div class="section-title"><div><h2>Ikke interessante bøker</h2><p>Bøker her er skjult fra biblioteket og statistikken. Rediger en bok for å vise den igjen.</p></div></div>
+      <div id="notInterestingBookGrid" class="book-grid"></div>
+      <p id="notInterestingEmpty" class="statistics-empty">Ingen bøker er markert som ikke interessante.</p>
+    </section>
+    <section id="approvalView" class="hidden">
+      <div class="section-title"><div><h2>Bøker til godkjenning</h2><p>Gå gjennom importerte bøker. Du kan redigere dem eller hente metadata fra Open Library før du velger hvor de skal lagres.</p></div></div>
+      <div id="approvalBookList" class="approval-book-list"></div>
+      <p id="approvalEmpty" class="statistics-empty hidden">Ingen bøker venter på godkjenning.</p>
+      <p id="approvalStatus" class="notice hidden" role="status"></p>
+    </section>
+    <section id="groupsView" class="hidden">
+      <div class="section-title"><div><h2>Forfattere &amp; serier</h2><p>Bøkene dine, ordnet etter hvem som skrev dem eller hvilken verden de tilhører.</p></div></div>
+      <div class="group-controls">
+        <div class="group-switch" role="group" aria-label="Vis grupper etter">
+          <button type="button" class="active" data-group-kind="author">Forfattere</button>
+          <button type="button" data-group-kind="seriesOverview">Serieoversikt</button>
+        </div>
+        <div class="group-sort-control">
+          <span>Sorter etter</span>
+          <div class="group-switch" role="group" aria-label="Sorter kategorier">
+            <button type="button" class="active" data-group-sort="alphabetical" aria-pressed="true">Alfabetisk</button>
+            <button type="button" data-group-sort="count" aria-pressed="false">Antall bøker</button>
+          </div>
+        </div>
+      </div>
+      <div id="groupList" class="group-list hidden"></div>
+      <div id="authorOverviewPanel" class="series-overview"></div>
+      <div id="seriesOverviewPanel" class="series-overview hidden"></div>
+    </section>
+    <section id="readingQueueView" class="hidden">
+      <div class="section-title"><div><h2>Lesekø</h2><p>Dra bøkene for å velge hva du vil lese først. Bruk pilene eller «Flytt til…» for å flytte bøker mellom de ti tierne. Du kan også dra en bok over en tier-fane. Tierne har ingen øvre grense.</p></div><button class="quiet-button" id="autoSortQueueButton" title="Sorter lesekøen etter serier og smak">✦ <span>Sorter automatisk</span></button></div>
+      <div class="group-switch review-switch queue-tier-tabs" id="queueTierTabs" role="tablist" aria-label="Lesekø-tiers"></div>
+      <ol id="readingQueueList" class="reading-queue-list"></ol>
+      <p id="readingQueueEmpty" class="statistics-empty hidden">Ingen uleste bøker i lesekøen.</p>
+      <p id="readingQueueStatus" class="notice hidden" role="status"></p>
+    </section>
+    <section id="ratingsView" class="hidden">
+      <div class="section-title"><div><h2>Rangering</h2><p>Se favorittene dine og gi leste bøker 0–5 stjerner, med kvartstjerner.</p></div></div>
+      <div class="rating-sections">
+        <article class="statistics-panel">
+          <h3>Høyest rangerte leste bøker</h3>
+          <div id="topRatedList" class="rating-list"></div>
+          <p id="topRatedEmpty" class="statistics-empty hidden">Du har ikke ratet noen leste bøker ennå.</p>
+        </article>
+        <article class="statistics-panel">
+          <h3>Leste bøker uten rating</h3>
+          <div id="unratedList" class="rating-list"></div>
+          <p id="unratedEmpty" class="statistics-empty hidden">Alle leste bøker har fått en rating.</p>
+        </article>
+      </div>
+      <p id="ratingStatus" class="notice hidden" role="status"></p>
+    </section>
+    <section id="statisticsView" class="hidden">
+      <div class="section-title statistics-heading"><div><h2>Leselivet ditt i tall</h2><p>Statistikk basert på bøkene og sidetallene i biblioteket.</p></div></div>
+      <div id="statisticsSummary" class="statistics-summary"></div>
+      <div class="statistics-details">
+        <article class="statistics-panel"><h3>Bøker etter format</h3><div id="formatBreakdown" class="statistics-breakdown"></div></article>
+        <article class="statistics-panel"><h3>Lesestatus</h3><div id="readingBreakdown" class="statistics-breakdown"></div></article>
+        <article class="statistics-panel"><h3>Mest leste forfattere</h3><div id="authorBreakdown" class="statistics-breakdown"></div></article>
+        <article class="statistics-panel"><h3>Mest leste sjangere</h3><div id="genreBreakdown" class="statistics-breakdown"></div></article>
+        <article class="statistics-panel"><h3>Mest leste bokserier</h3><div id="seriesBreakdown" class="statistics-breakdown"></div></article>
+        <article class="statistics-panel"><h3>Lest per år</h3><div id="readYearBreakdown" class="statistics-breakdown"></div></article>
+        <article class="statistics-panel"><h3>Sider lest per år</h3><div id="pagesByYearBreakdown" class="statistics-breakdown"></div></article>
+      </div>
+      <article id="readYearBooksPanel" class="statistics-panel read-year-books-panel hidden">
+        <div class="read-year-books-heading"><h3 id="readYearBooksTitle"></h3><button id="closeReadYearBooks" type="button" class="quiet-button">Tilbake</button></div>
+        <div id="readYearBooksList" class="group-list"></div>
+      </article>
+      <p class="statistics-footnote">Sidetall summeres bare for bøker med registrert sidetall. Årsstatistikken viser leste bøker med registrert leseår. Sider per dag beregnes fra fullførte bøker i år, fordelt på alle kalenderdager fra 1. januar til og med i dag. Medianen bruker bare bøker lest i år med kjent, positivt sidetall.</p>
+    </section>
+    <section id="wishlistView" class="hidden">
+      <div class="section-title"><div><h2>Lister</h2><p>Hold styr på bøker du vil lese, låne eller gi bort.</p></div><button class="primary-button" id="addWishlist">＋ Ny liste</button></div>
+      <div id="wishlistList" class="wishlist-list"></div>
+      <div id="wishlistEmpty" class="empty-state"><span>♡</span><h3>Drømmer du om en bok?</h3><p>Opprett en liste så har du bøkene dine samlet.</p><button class="primary-button" id="wishlistEmptyAdd">＋ Lag en liste</button></div>
+    </section>
+    <section id="openlibraryReviewView" class="hidden">
+      <div class="section-title"><div><h2>Usynkroniserte bøker</h2><p>Se bøker som mangler metadata eller registrert sidetall.</p></div>      <button class="quiet-button" id="syncOpenLibraryButton" title="Oppdater metadata fra Open Library">↻ <span>Synk Open Library</span></button><button class="quiet-button" id="fetchMissingCoversButton" title="Prøv å hente coverbilde for bøker som ikke har noe">▣ <span>Hent manglende covere</span></button><button class="quiet-button" id="fetchSeriesNumbersButton" title="Finn bindnummer for bøker i serier som mangler nummer, og legg det til i tittelen som (N)">№ <span>Hent bindnummer</span></button><button class="quiet-button" id="fetchSeriesButton" title="Finn serier for bøker uten serie via Wikidata og Open Library">☰ <span>Hent serier</span></button><button class="quiet-button" id="fetchPopularityButton" title="Hent snittvurdering fra Open Library og Google Books">★ <span>Hent populæritet</span></button></div>
+      <div id="openLibrarySyncStatus" class="notice hidden" role="status"></div>
+      <div id="missingCoversStatus" class="notice hidden" role="status"></div>
+            <div id="popularityStatus" class="notice hidden" role="status"></div>
+            <div id="seriesStatus" class="notice hidden" role="status"></div>
+      <div class="group-switch review-switch" role="tablist" aria-label="Usynkroniserte boklister">
+        <button type="button" class="active" role="tab" aria-selected="true" data-review-kind="unmatched">Ingen treff i Open Library <span id="openLibraryUnmatchedTabCount">0</span></button>
+        <button type="button" role="tab" aria-selected="false" data-review-kind="missingPages">Mangler sidetall <span id="missingPageCount">0</span></button>
+        <button type="button" role="tab" aria-selected="false" data-review-kind="missingReadYear">Lest uten årstall <span id="missingReadYearCount">0</span></button>
+        <button type="button" role="tab" aria-selected="false" data-review-kind="missingCovers">Mangler cover <span id="missingCoverCount">0</span></button>
+        <button type="button" role="tab" aria-selected="false" data-review-kind="duplicates">Duplikater <span id="duplicateCount">0</span></button>
+        <button type="button" role="tab" aria-selected="false" data-review-kind="loans">Utlånt <span id="loanCount">0</span></button>
+      </div>
+      <div id="openLibraryUnmatchedPanel" role="tabpanel">
+        <div id="openLibraryUnmatchedList" class="group-list"></div>
+        <p id="openLibraryUnmatchedEmpty" class="statistics-empty hidden">Ingen bøker venter på gjennomgang.</p>
+      </div>
+      <div id="missingPagesPanel" class="hidden" role="tabpanel">
+        <div id="missingPagesList" class="group-list"></div>
+        <p id="missingPagesEmpty" class="statistics-empty hidden">Alle bøkene har registrert sidetall.</p>
+      </div>
+      <div id="missingReadYearPanel" class="hidden" role="tabpanel">
+        <div id="missingReadYearList" class="group-list"></div>
+        <p id="missingReadYearEmpty" class="statistics-empty hidden">Ingen leste bøker mangler leseår.</p>
+      </div>
+      <div id="missingCoversPanel" class="hidden" role="tabpanel">
+        <div id="missingCoversList" class="group-list"></div>
+        <p id="missingCoversEmpty" class="statistics-empty hidden">Alle bøkene har coverbilde.</p>
+      </div>
+      <div id="duplicatesPanel" class="hidden" role="tabpanel">
+        <p class="notice">Bøker med samme tittel og forfatter. Slå sammen e-bok og fysisk til én oppføring, eller slett duplikater.</p>
+        <div id="duplicatesStatus" class="notice hidden" role="status"></div>
+        <div id="duplicatesList" class="group-list"></div>
+        <p id="duplicatesEmpty" class="statistics-empty hidden">Ingen duplikater funnet.</p>
+      </div>
+      <div id="loansPanel" class="hidden" role="tabpanel">
+        <div id="loansList" class="group-list"></div>
+        <p id="loansEmpty" class="statistics-empty hidden">Ingen bøker er utlånt.</p>
+      </div>
+    </section>
+    <footer class="footer">Bokhvelv <span>•</span> Bøkene dine. Ditt lille univers.</footer>
+  </main>
+
+  <dialog id="bookDialog" class="dialog wide-dialog">
+    <form id="bookForm" method="dialog">
+      <div class="dialog-head"><div><div class="eyebrow">BOKDETALJER</div><h2 id="bookDialogTitle">Legg til bok</h2></div><button type="button" class="close-button" data-close>×</button></div>
+      <div class="lookup-row"><input id="lookupQuery" placeholder="Søk etter tittel, forfatter eller ISBN"><select id="lookupSource" aria-label="Velg metadata-kilde"><option value="all">Alle kilder</option><option value="openlibrary">Open Library</option></select><button type="button" class="quiet-button" id="lookupButton">Finn bokdata</button></div>
+      <div id="lookupResults" class="lookup-results"></div>
+      <input type="hidden" id="bookId">
+      <input type="hidden" id="bookIsKindle">
+      <input type="hidden" id="bookAmazonAsin">
+      <div class="form-grid">
+        <label class="field span-two">Tittel<input id="bookTitle" required maxlength="300"></label>
+        <label class="field">Forfatter(e)<input id="bookAuthors" placeholder="Skill flere med semikolon"></label>
+        <label class="field">Sjanger<input id="bookGenre"></label>
+        <label class="field">ISBN<input id="bookIsbn"></label>
+        <label class="field">Serie<input id="bookSeries" placeholder="Valgfritt"></label>
+        <label class="field">Sidetall<input id="bookPages" type="number" min="1"></label>
+        <label class="field">Rating (0–5)<input id="bookRating" type="number" min="0" max="5" step="0.25" placeholder="Valgfritt"></label>
+        <label class="field">Format<select id="bookFormat"><option value="Ebook">E-bok</option><option value="Physical">Fysisk bok</option><option value="Both">Begge deler</option></select></label>
+        <label class="field span-two">Omslagsbilde (URL eller lokal sti)<input id="bookCover" type="text" pattern="(?:https?://.+|/covers/[A-Za-z0-9._-]+)" title="Skriv inn en URL eller en lokal sti under /covers/." placeholder="/covers/… eller https://…"><span class="cover-upload"><button type="button" class="quiet-button" id="bookCoverUploadButton">⬆ Last opp bilde</button><input id="bookCoverFile" type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" hidden></span></label>
+        <label class="check-field"><input id="bookNoSeries" type="checkbox"> Boka er ikke del av en serie</label>
+        <label class="check-field"><input id="bookRead" type="checkbox"> Jeg har lest denne</label>
+        <label class="check-field"><input id="bookCurrentlyReading" type="checkbox"> Leser nå (opptil tre bøker)</label>
+        <label class="field hidden" id="currentPageField">Nåværende side<input id="bookCurrentPage" type="number" min="0"></label>
+        <label class="check-field"><input id="bookNotInteresting" type="checkbox"> Ikke interessant</label>
+        <label class="field span-two hidden" id="readYearField">Leseår<input id="bookReadYear" type="number" min="1000" max="2100" step="1" placeholder="Årstall"></label>
+        <label class="field">Utlånt til<input id="bookLoanedTo" maxlength="200" placeholder="Valgfritt"></label>
+        <label class="field">Utlånt dato<input id="bookLoanedDate" type="date"></label>
+        <label class="field">Returneres innen<input id="bookLoanDueDate" type="date"></label>
+      </div>
+      <div class="dialog-actions"><button type="button" class="quiet-button danger-button hidden" id="deleteBook">Slett bok</button><span></span><button type="button" class="quiet-button" data-close>Avbryt</button><button class="primary-button" type="submit">Lagre bok</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="importDialog" class="dialog">
+    <div class="dialog-head"><div><div class="eyebrow">FYLL OPP BIBLIOTEKET</div><h2>Importer bøker</h2></div><button class="close-button" data-close>×</button></div>
+    <div class="import-options" id="importOptions">
+      <button type="button" class="upload-card drive-upload-card" id="driveImportButton"><span class="upload-icon">◉</span><b>Bla i Google Drive</b><small>Gå til Min disk eller undermapper, se EPUB-filene og velg én eller flere mapper. Importerte bøker legges til godkjenning.</small><span class="drive-button-label">Åpne Drive</span></button>
+      <label class="upload-card"><span class="upload-icon">↥</span><b>EPUB-filer fra Drive</b><small>Velg én eller flere filer, eller en synkronisert Drive-mappe. Importerte bøker legges til godkjenning.</small><input id="epubFiles" type="file" accept=".epub,application/epub+zip" multiple webkitdirectory></label>
+      <label class="upload-card"><span class="upload-icon">▤</span><b>Importer CSV-liste</b><small>Importer et regneark med kolonner som title, author, isbn, genre, format og read. Bøkene legges til godkjenning.</small><input id="csvFile" type="file" accept=".csv,text/csv"></label>
+      <label class="upload-card"><span class="upload-icon">◉</span><b>Importer Kindle-bibliotek</b><small>Velg en Amazon-CSV med tittelkolonne (for eksempel title eller product title), og gjerne author og ASIN. Nye bøker legges til godkjenning.</small><input id="kindleFile" type="file" accept=".csv,text/csv"></label>
+    </div>
+    <section id="driveBrowser" class="drive-browser hidden" aria-label="Bla i Google Drive">
+      <div class="drive-browser-toolbar">
+        <button type="button" class="quiet-button" id="driveRootButton">Min disk</button>
+        <button type="button" class="quiet-button" id="driveUpButton">← Opp</button>
+        <nav id="driveBreadcrumbs" class="drive-breadcrumbs" aria-label="Mappesti"></nav>
+        <button type="button" class="quiet-button" id="driveSelectCurrent">Velg denne mappen</button>
+      </div>
+      <p class="drive-browser-help">Velg mapper med avkryssingsboksen. EPUB-filer vises i listen. Du kan velge flere mapper før import.</p>
+      <div id="driveBrowserStatus" class="notice hidden"></div>
+      <div id="driveBrowserEntries" class="drive-browser-entries"></div>
+      <div class="drive-browser-footer">
+        <span id="driveSelectedCount">Ingen mapper valgt</span>
+        <button type="button" class="quiet-button" id="driveBrowserCancel">Avbryt</button>
+        <button type="button" class="primary-button" id="driveImportSelected" disabled>Importer valgte mapper</button>
+      </div>
+    </section>
+    <div id="importStatus" class="notice hidden"></div>
+    <div class="dialog-actions"><span></span><button class="quiet-button" data-close>Ferdig</button></div>
+  </dialog>
+
+  <dialog id="wishlistDialog" class="dialog">
+    <form id="wishlistForm" method="dialog">
+      <div class="dialog-head"><div><div class="eyebrow">ØNSKELISTE</div><h2>Legg til et ønske</h2></div><button type="button" class="close-button" data-close>×</button></div>
+      <label class="field">Navn på liste<input id="wishlistTitle" value="Bøker jeg vil lese" required></label>
+      <label class="field">Boktittel<input id="wishBookTitle" placeholder="Hvilken bok ønsker du deg?"></label>
+      <label class="field">Forfatter<input id="wishAuthor"></label>
+      <label class="field">Notat<input id="wishNote" placeholder="Hvorfor vil du lese den?"></label>
+      <div class="dialog-actions"><span></span><button class="quiet-button" type="button" data-close>Avbryt</button><button class="primary-button">Lagre ønske</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="sendDialog" class="dialog">
+    <form id="sendForm" method="dialog">
+      <div class="dialog-head"><div><div class="eyebrow">SEND TIL KINDLE</div><h2>Send valgte e-bøker</h2></div><button type="button" class="close-button" data-close>×</button></div>
+      <p class="dialog-copy">Bøkene deles automatisk i e-postvedlegg på maks 20 MB per e-post (med plass til e-postens vedleggsformatering).</p>
+      <label class="field">Kindle-e-postadresse<input type="email" id="sendRecipient" placeholder="navn@kindle.com" required></label>
+      <div class="notice">Krever Gmail SMTP konfigurert på serveren og at avsenderadressen er godkjent i Amazon-kontoen din.</div>
+      <div id="sendStatus" class="notice hidden"></div>
+      <div class="dialog-actions"><span></span><button class="quiet-button" type="button" data-close>Avbryt</button><button class="primary-button">Send bøker</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="scanDialog" class="dialog">
+    <div class="dialog-head"><div><div class="eyebrow">LEGG TIL FYSISK BOK</div><h2>Skann strekkode</h2></div><button class="close-button" data-close>×</button></div>
+    <div class="scanner-wrap"><video id="scannerVideo" playsinline></video><div id="scanMessage" class="notice">Kamera brukes bare til å lese strekkoden. ISBN slås opp i Google Books.</div></div>
+    <label class="field">Eller skriv ISBN manuelt<input id="manualIsbn" inputmode="numeric" placeholder="978…"></label>
+    <div class="dialog-actions"><span></span><button class="quiet-button" id="manualLookup" type="button">Søk etter ISBN</button></div>
+  </dialog>
+  <div id="toast" class="toast" role="status"></div>
+  <script src="/app.js?v=20261111-progress2"></script>
+  <script defer src="loans-dupes.js?v=4"></script>
+  <script defer src="series.js?v=4"></script>
+  <script defer src="insights.js?v=20261103-d"></script>
+  <script>if ("serviceWorker" in navigator) window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));</script>
+</body>
+</html>
