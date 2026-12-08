@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/base.css?v=20261104-pop2">
-  <link rel="stylesheet" href="/styles.css?v=20261126-duplicate4">
+  <link rel="stylesheet" href="/styles.css?v=20261208-queue-rating">
   <link rel="stylesheet" href="insights.css?v=3">
   <link rel="stylesheet" href="loans-dupes.css">
   <link rel="stylesheet" href="suggestion.css?v=11">  <link rel="stylesheet" href="series.css?v=2">
@@ -112,7 +112,7 @@
       <div class="section-title"><div><h2>Lesekø</h2><p>Dra bøkene for å velge hva du vil lese først. Bruk pilene eller «Flytt til…» for å flytte bøker mellom de ti tierne. Du kan også dra en bok over en tier-fane. Tierne har ingen øvre grense.</p></div><button class="quiet-button" id="autoSortQueueButton" title="Sorter lesekøen etter serier og smak">✦ <span>Sorter automatisk</span></button></div>
       <div class="group-switch review-switch" role="group" aria-label="Visning av leselisten">
         <button type="button" class="active" data-queue-view="tiers" aria-pressed="true">Etter prioritet</button>
-        <button type="button" data-queue-view="rating" aria-pressed="false">Etter rating</button>
+        <button type="button" data-queue-view="rating" aria-pressed="false">Etter popularitetsrating</button>
       </div>
       <div class="group-switch review-switch queue-tier-tabs" id="queueTierTabs" role="tablist" aria-label="Lesekø-tiers"></div>
       <ol id="readingQueueList" class="reading-queue-list"></ol>
@@ -283,7 +283,7 @@
     <div class="dialog-actions"><span></span><button class="quiet-button" id="manualLookup" type="button">Søk etter ISBN</button></div>
   </dialog>
   <div id="toast" class="toast" role="status"></div>
-  <script src="/app.js?v=20261126-duplicate4"></script>
+  <script src="/app.js?v=20261208-queue-rating"></script>
   <script defer src="loans-dupes.js?v=4"></script>
   <script defer src="series.js?v=4"></script>
   <script defer src="insights.js?v=20261126-goals"></script>
