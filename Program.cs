@@ -682,6 +682,16 @@ app.MapGet("/api/recommended-books", async (LibraryStore store) =>
 });
 app.MapDelete("/api/recommended-books/{id}", async (string id, LibraryStore store) =>
     await store.DeleteRecommendedBookAsync(id) ? Results.NoContent() : Results.NotFound());
+app.MapGet("/api/suggestion-feedback", async (LibraryStore store) =>
+    Results.Ok(await store.GetSuggestionFeedbackAsync()));
+app.MapPut("/api/suggestion-feedback", async Task<IResult> (SuggestionFeedbackRequest feedback, LibraryStore store) =>
+{
+    if (string.IsNullOrWhiteSpace(feedback.BookId) || feedback.Preference is not (-1 or 0 or 1))
+        return Results.BadRequest(new { error = "Velg en gyldig tilbakemelding på et bokforslag." });
+    if (!await store.SaveSuggestionFeedbackAsync(feedback.BookId, feedback.Preference))
+        return Results.NotFound(new { error = "Fant ikke boken i biblioteket." });
+    return Results.Ok(await store.GetSuggestionFeedbackAsync());
+});
 app.MapGet("/api/series-books-scan", async (LibraryStore store) => Results.Ok(await store.GetSeriesBookScanStateAsync()));
 app.MapGet("/api/reading-goals", async (LibraryStore store) => Results.Ok(await store.GetReadingGoalsAsync()));
 app.MapPut("/api/reading-goals/{year:int}", async (int year, ReadingGoal goal, LibraryStore store) =>

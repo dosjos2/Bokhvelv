@@ -576,6 +576,38 @@ public sealed class LibraryStore(IWebHostEnvironment environment)
         finally { _gate.Release(); }
     }
 
+    public async Task<List<SuggestionFeedback>> GetSuggestionFeedbackAsync()
+    {
+        await _gate.WaitAsync();
+        try { return await ReadAsync<SuggestionFeedback>("suggestion-feedback.json"); }
+        finally { _gate.Release(); }
+    }
+
+    public async Task<bool> SaveSuggestionFeedbackAsync(string bookId, int preference)
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            var feedback = await ReadAsync<SuggestionFeedback>("suggestion-feedback.json");
+            var index = feedback.FindIndex(item => item.BookId == bookId);
+            if (preference == 0)
+            {
+                if (index >= 0) feedback.RemoveAt(index);
+                await WriteAsync("suggestion-feedback.json", feedback);
+                return true;
+            }
+
+            var books = await ReadAsync<Book>("books.json");
+            var book = books.FirstOrDefault(item => item.Id == bookId && !item.PendingApproval && !item.NotInteresting);
+            if (book is null) return false;
+            var entry = new SuggestionFeedback(book.Id, preference, book.Title, book.Authors ?? [], book.Genre ?? "", book.Series ?? "", DateTime.UtcNow);
+            if (index >= 0) feedback[index] = entry; else feedback.Add(entry);
+            await WriteAsync("suggestion-feedback.json", feedback);
+            return true;
+        }
+        finally { _gate.Release(); }
+    }
+
     public async Task<SeriesBookScanState> GetSeriesBookScanStateAsync()
     {
         await _gate.WaitAsync();
@@ -1075,7 +1107,7 @@ public sealed class LibraryStore(IWebHostEnvironment environment)
         return path;
     }
 
-    private static readonly string[] BackupFiles = ["books.json", "openlibrary-unmatched.json", "reading-queue.json", "wishlists.json", "read-history.json", "wishlist-books.json", "recommended-books.json", "series-books-scan.json", "reading-goals.json"];
+    private static readonly string[] BackupFiles = ["books.json", "openlibrary-unmatched.json", "reading-queue.json", "wishlists.json", "read-history.json", "wishlist-books.json", "recommended-books.json", "suggestion-feedback.json", "series-books-scan.json", "reading-goals.json"];
 
     public async Task<byte[]> CreateBackupAsync()
     {

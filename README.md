@@ -46,8 +46,8 @@ dotnet run
 
 - **Bibliotek:** legg til og rediger bøker, søk og sorter (tittel, forfatter, sjanger, sidetall, rating), filtrer på lest/ulest, e-bok/fysisk/begge og Kindle, og grupper etter forfatter eller serie. Hold oversikt over utlån (hvem, når og frist).
 - **Leser nå:** opptil tre bøker om gangen vises som en vifte av omslag. Fyll inn «Nåværende side» under «Vis bok» for å få en grønn fremdriftsbar. Du kan avslutte lesingen eller markere boken som lest.
-- **Lesekø:** dra bøker mellom ti tiers, bruk pilene eller «Flytt til…», og la appen sortere køen automatisk ut fra smaken din. Bøker kan startes direkte fra køen.
-- **Bokforslag:** forslag til neste bok med matchprosent, begrunnelser og stemningsfilter.
+- **Lesekø:** søk og filtrer på sjanger, serie og popularitetsrating, eller dra bøker mellom ti tiers. Bruk pilene eller «Flytt til…», sorter køen automatisk ut fra smaken din, og start lesingen direkte fra køen.
+- **Bokforslag:** forslag til neste bok med matchprosent, begrunnelser og stemningsfilter. Velg «Mer av dette» eller «Mindre av dette» for å påvirke forslag basert på lignende forfattere, sjangre og serier.
 - **Godkjenning og rangering:** nye bøker kan ligge til godkjenning, og bøker kan merkes som «ikke interessante». Egen rangeringsside.
 - **Lister:** opprett lister (for eksempel ønskeliste), marker utvalgte e-bøker og send dem til en Kindle-adresse via Gmail.
 - **Statistikk:** lest/ulest, sider lest per år, sider per dag og median sidetall i år, formater, forfattere og sjangre, med mulighet til å bla ned i tallene.

@@ -52,6 +52,8 @@ public sealed class Wishlist
 
 public sealed record SendRequest(string Recipient, List<string> BookIds);
 public sealed record QueueEntry(string Id, int Tier);
+public sealed record SuggestionFeedbackRequest(string BookId, int Preference);
+public sealed record SuggestionFeedback(string BookId, int Preference, string Title, List<string> Authors, string Genre, string Series, DateTime UpdatedAt);
 public sealed record ReadOccurrence(string BookId, int Year);
 public sealed record RecommendedBook(Book Book, string Series, bool SeriesVerified = false);
 public sealed class SeriesBookScanState

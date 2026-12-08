@@ -30,3 +30,7 @@
 .next-book-moods button{padding:4px 10px;border:1px solid #ffffff33;border-radius:999px;background:transparent;color:#ffe9f5;font-size:10px;cursor:pointer;transition:background .2s}
 .next-book-moods button:hover{background:#ffffff22}
 .next-book-moods button.active{background:#fff;color:#7a3b8f;font-weight:700;border-color:#fff}
+.suggestion-feedback{display:flex;flex-wrap:wrap;gap:7px}
+.suggestion-feedback .quiet-button{min-height:32px;padding:6px 11px;font-size:10px}
+.suggestion-feedback .quiet-button.selected{background:#fff;color:#633876;border-color:#fff;font-weight:700}
+.suggestion-feedback .quiet-button:disabled{opacity:.55;cursor:not-allowed}

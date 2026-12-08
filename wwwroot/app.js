@@ -3,6 +3,7 @@ const byId = (id) => document.getElementById(id);
 let books = [];
 let wishlistBooks = [];
 let recommendedBooks = [];
+let suggestionFeedback = [];
 let seriesBooksScan = { status: "idle" };
 let seriesBooksScanActive = false;
 let wishlistBookMode = false;
@@ -103,6 +104,7 @@ async function refresh() {
   });
   wishlistBooks = await api("/api/wishlist-books");
   recommendedBooks = await api("/api/recommended-books");
+  suggestionFeedback = await api("/api/suggestion-feedback");
   seriesBooksScan = await api("/api/series-books-scan");
   renderSeriesBooksProgress();
   openLibraryUnmatchedBooks = await api("/api/books/openlibrary-unmatched");
@@ -485,6 +487,20 @@ function scoreNextBookCandidates() {
   const candidates = library.filter(book => !book.read && !book.isCurrentlyReading);
   const isHarryPotter = book => /harry\s+potter|wizarding\s+world|hogwarts/i.test([book.title, book.series, ...authorsOf(book)].join(" "));
   const weightOf = book => (book.rating > 0 ? 0.3 + book.rating / 5 * 1.4 : 1) * (isHarryPotter(book) ? 0.35 : 1);
+  const feedbackScore = book => {
+    const bookAuthors = new Set(authorsOf(book).map(groupKey));
+    const bookGenres = new Set(genresOf(book).map(groupKey));
+    const score = suggestionFeedback.reduce((total, feedback) => {
+      let similarity = feedback.bookId === book.id ? 6 : 0;
+      if (feedback.series && book.series && groupKey(feedback.series) === groupKey(book.series)) similarity += 2;
+      const sharedAuthors = (feedback.authors ?? []).map(groupKey).filter(author => author && bookAuthors.has(author)).length;
+      similarity += Math.min(2, sharedAuthors) * 1.5;
+      const sharedGenres = String(feedback.genre ?? "").split(",").map(groupKey).filter(genre => genre && bookGenres.has(genre)).length;
+      similarity += Math.min(2, sharedGenres) * 0.5;
+      return total + (feedback.preference || 0) * similarity;
+    }, 0);
+    return Math.max(-8, Math.min(8, score));
+  };
   const authorWeight = new Map(), authorBest = new Map(), genreWeight = new Map(), seriesWeight = new Map(), seriesBest = new Map(), recentGenres = new Map(), authorCount = new Map();
   const yearAgo = new Date().getFullYear() - 1;
   const bump = (map, key, value) => map.set(key, (map.get(key) ?? 0) + value);
@@ -543,6 +559,7 @@ function scoreNextBookCandidates() {
       score += (book.popularityRating - 3.5) * 1.2 + Math.log10(1 + (book.popularityCount ?? 0)) * 0.4;
       if (book.popularityRating >= 4) reasons.push(`Populær: ${book.popularityRating.toLocaleString("no", { maximumFractionDigits: 1 })} ★${book.popularityCount ? ` fra ${book.popularityCount.toLocaleString("no")} vurderinger` : ""}`);
     }
+    score += feedbackScore(book);
     // Keep familiar series useful, while letting other strong matches compete.
     if (isHarryPotter(book)) score *= 0.65;
     return { book, score, reasons, newAuthor: authorValue === 0 };
@@ -619,6 +636,29 @@ function renderNextBookSuggestion(reroll = false) {
   container.querySelector(".next-book-reroll").addEventListener("click", () => renderNextBookSuggestion(true));
   container.querySelector("[data-open]").addEventListener("click", () => openBook(book));
   container.querySelector("[data-start]").addEventListener("click", event => updateReadingStatus(book, { isCurrentlyReading: true }, event.currentTarget));
+  const preference = suggestionFeedback.find(item => item.bookId === book.id)?.preference ?? 0;
+  const feedbackControls = document.createElement("div");
+  feedbackControls.className = "suggestion-feedback";
+  feedbackControls.setAttribute("role", "group");
+  feedbackControls.setAttribute("aria-label", "Tilbakemelding på forslaget");
+  feedbackControls.innerHTML = `<button type="button" class="quiet-button${preference === 1 ? " selected" : ""}" data-feedback="1" aria-pressed="${preference === 1}" ${isAuthed ? "" : "disabled"}>Mer av dette</button><button type="button" class="quiet-button${preference === -1 ? " selected" : ""}" data-feedback="-1" aria-pressed="${preference === -1}" ${isAuthed ? "" : "disabled"}>Mindre av dette</button>`;
+  container.querySelector(".currently-reading-actions").before(feedbackControls);
+  feedbackControls.querySelectorAll("[data-feedback]").forEach(button => button.addEventListener("click", async event => {
+    const current = suggestionFeedback.find(item => item.bookId === book.id)?.preference ?? 0;
+    const requested = Number(event.currentTarget.dataset.feedback);
+    const preference = requested === current ? 0 : requested;
+    event.currentTarget.disabled = true;
+    try {
+      suggestionFeedback = await api("/api/suggestion-feedback", {
+        method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ bookId: book.id, preference })
+      });
+      nextSuggestion = pickNextBook(book.id) ?? { ...nextSuggestion, book };
+      rememberSuggestion(nextSuggestion.book.id);
+      renderNextBookSuggestion();
+      toast(preference === 1 ? "Notert — jeg foreslår gjerne lignende bøker." : preference === -1 ? "Notert — jeg viser færre lignende bøker." : "Tilbakemeldingen er fjernet.");
+    } catch (error) { event.currentTarget.disabled = false; reportError(error); }
+  }));
 }
 async function updateReadingStatus(book, changes, button) {
   button.disabled = true;
@@ -988,8 +1028,43 @@ function setReviewKind(kind) {
 const queueTierNames = ["Neste bok", "Sterk kandidat", "Et godt valg", "Anbefales", "Verdt et forsøk", "Kanskje senere", "Når tiden er inne", "På sikt", "Langtidsplan", "Bakhylla"];
 let readingQueueTier = 0;
 let readingQueueView = "tiers";
+let readingQueueSearch = "";
+let readingQueueGenre = "";
+let readingQueueSeries = "";
+let readingQueuePopularity = "all";
 function queueTierBooks(tier) {
   return readingQueue.filter(book => (book.queueTier ?? 0) === tier);
+}
+function queueFiltersActive() {
+  return !!readingQueueSearch.trim() || !!readingQueueGenre || !!readingQueueSeries || readingQueuePopularity !== "all";
+}
+function booksMatchingQueueFilters(items) {
+  const terms = groupKey(readingQueueSearch).split(/\s+/).filter(Boolean);
+  return items.filter(book => {
+    const text = groupKey([book.title, ...authorsOf(book), book.genre, book.series].join(" "));
+    if (terms.some(term => !text.includes(term))) return false;
+    if (readingQueueGenre && !genresOf(book).some(genre => groupKey(genre) === readingQueueGenre)) return false;
+    if (readingQueueSeries && groupKey(book.series) !== readingQueueSeries) return false;
+    const hasPopularity = Number.isFinite(book.popularityRating) && book.popularityRating > 0;
+    if (readingQueuePopularity === "rated" && !hasPopularity) return false;
+    if (readingQueuePopularity === "unrated" && hasPopularity) return false;
+    return true;
+  });
+}
+function renderReadingQueueFilterOptions() {
+  const unread = libraryBooks().filter(book => !book.read);
+  const genres = new Map();
+  unread.flatMap(genresOf).forEach(genre => genres.set(groupKey(genre), genre));
+  const series = new Map(unread.filter(book => book.series).map(book => [groupKey(book.series), book.series]));
+  const genreSelect = byId("readingQueueGenre");
+  genreSelect.replaceChildren(new Option("Alle sjangre", ""), ...[...genres.entries()].sort((a, b) => bookCollator.compare(a[1], b[1])).map(([key, label]) => new Option(label, key)));
+  if (genres.has(readingQueueGenre)) genreSelect.value = readingQueueGenre; else readingQueueGenre = "";
+  const seriesSelect = byId("readingQueueSeries");
+  seriesSelect.replaceChildren(new Option("Alle serier", ""), ...[...series.entries()].sort((a, b) => bookCollator.compare(a[1], b[1])).map(([key, label]) => new Option(label, key)));
+  if (series.has(readingQueueSeries)) seriesSelect.value = readingQueueSeries; else readingQueueSeries = "";
+  const search = byId("readingQueueSearch");
+  if (search.value !== readingQueueSearch) search.value = readingQueueSearch;
+  byId("readingQueuePopularity").value = readingQueuePopularity;
 }
 function queueEntries(tiers) {
   return tiers.flatMap((books, tier) => books.map(book => ({ id: book.id, tier })));
@@ -1034,10 +1109,18 @@ function renderQueueTierTabs() {
 function renderReadingQueue() {
   const list = byId("readingQueueList");
   list.replaceChildren();
-  byId("readingQueueEmpty").textContent = readingQueueView === "rating" ? "Ingen uleste bøker i biblioteket." : "Ingen uleste bøker i lesekøen.";
-  byId("readingQueueEmpty").classList.toggle("hidden", readingQueueView === "rating" ? !libraryBooks().some(book => !book.read) : readingQueue.length > 0);
   renderQueueTierTabs();
   const ratingView = readingQueueView === "rating";
+  const allUnreadBooks = libraryBooks().filter(book => !book.read);
+  const sourceBooks = ratingView ? allUnreadBooks : queueTierBooks(readingQueueTier);
+  const visibleBooks = booksMatchingQueueFilters(sourceBooks);
+  const filtersActive = queueFiltersActive();
+  renderReadingQueueFilterOptions();
+  list.classList.toggle("filtered", filtersActive);
+  byId("readingQueueEmpty").textContent = ratingView ? "Ingen uleste bøker i biblioteket." : "Ingen uleste bøker i denne prioriteten.";
+  byId("readingQueueEmpty").classList.toggle("hidden", sourceBooks.length > 0);
+  byId("readingQueueNoResults").classList.toggle("hidden", sourceBooks.length === 0 || visibleBooks.length > 0);
+  byId("readingQueueResultCount").textContent = `Viser ${visibleBooks.length} av ${sourceBooks.length} bøker`;
   byId("queueTierTabs").classList.toggle("hidden", ratingView);
   byId("autoSortQueueButton").classList.toggle("hidden", ratingView);
   document.querySelectorAll("[data-queue-view]").forEach(button => {
@@ -1046,9 +1129,8 @@ function renderReadingQueue() {
     button.setAttribute("aria-pressed", String(active));
   });
   if (ratingView) {
-    const unrated = libraryBooks().filter(book => !book.read);
-    const unratedSorted = unrated.sort((a, b) => (b.popularityRating ?? -1) - (a.popularityRating ?? -1) || (b.popularityCount ?? 0) - (a.popularityCount ?? 0) || bookCollator.compare(a.title, b.title));
-    unratedSorted.forEach((book, index) => {
+    const popularitySorted = [...visibleBooks].sort((a, b) => (b.popularityRating ?? -1) - (a.popularityRating ?? -1) || (b.popularityCount ?? 0) - (a.popularityCount ?? 0) || bookCollator.compare(a.title, b.title));
+    popularitySorted.forEach((book, index) => {
       const item = document.createElement("li");
       item.className = "reading-queue-item";
       item.dataset.bookId = book.id;
@@ -1067,11 +1149,11 @@ function renderReadingQueue() {
     button.classList.toggle("active", active);
     button.setAttribute("aria-selected", String(active));
   });
-  const tierBooks = queueTierBooks(readingQueueTier);
+  const tierBooks = visibleBooks;
   tierBooks.forEach((book, index) => {
     const item = document.createElement("li");
     item.className = "reading-queue-item";
-    item.draggable = true;
+    item.draggable = !filtersActive;
     item.dataset.bookId = book.id;
     const tierSelect = `<select class="reading-queue-tier-select" aria-label="Flytt ${escapeText(book.title)} til tier" title="Flytt til tier"><option value="">Flytt til…</option>${queueTierNames.map((name, tier) => tier === readingQueueTier ? "" : `<option value="${tier}">${tier + 1}. ${escapeText(name)}</option>`).join("")}</select>`;
     item.innerHTML = `<span class="reading-queue-grip" aria-hidden="true">⠿</span><span class="reading-queue-position">${index + 1}</span>${book.coverUrl ? `<img class="reading-queue-cover" src="${escapeText(book.coverUrl)}" alt="">` : ""}<button class="reading-queue-book" type="button"><strong>${escapeText(book.title)}</strong><span>${escapeText(authorsOf(book).join(", ") || "Ukjent forfatter")}</span></button>${popularityChip(book, true)}<span class="reading-queue-actions">${tierSelect}<button type="button" data-move="up" aria-label="Flytt ${escapeText(book.title)} opp" ${readingQueueTier === 0 && index === 0 ? "disabled" : ""}>↑</button><button type="button" data-move="down" aria-label="Flytt ${escapeText(book.title)} ned" ${readingQueueTier === queueTierNames.length - 1 && index === tierBooks.length - 1 ? "disabled" : ""}>↓</button></span>`;
@@ -1122,6 +1204,14 @@ document.querySelectorAll("[data-queue-view]").forEach(button => button.addEvent
   readingQueueView = button.dataset.queueView;
   renderReadingQueue();
 }));
+byId("readingQueueSearch").addEventListener("input", event => { readingQueueSearch = event.target.value; renderReadingQueue(); });
+byId("readingQueueGenre").addEventListener("change", event => { readingQueueGenre = event.target.value; renderReadingQueue(); });
+byId("readingQueueSeries").addEventListener("change", event => { readingQueueSeries = event.target.value; renderReadingQueue(); });
+byId("readingQueuePopularity").addEventListener("change", event => { readingQueuePopularity = event.target.value; renderReadingQueue(); });
+byId("clearReadingQueueFilters").addEventListener("click", () => {
+  readingQueueSearch = ""; readingQueueGenre = ""; readingQueueSeries = ""; readingQueuePopularity = "all";
+  renderReadingQueue();
+});
 function createStarRating(rating, onRate = null) {
   const widget = document.createElement("span");
   widget.className = onRate ? "star-rating star-rating-interactive" : "star-rating";

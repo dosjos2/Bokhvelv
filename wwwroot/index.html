@@ -15,10 +15,10 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/base.css?v=20261104-pop2">
-  <link rel="stylesheet" href="/styles.css?v=20261208-queue-rating">
+  <link rel="stylesheet" href="/styles.css?v=20261208-feedback-filters">
   <link rel="stylesheet" href="insights.css?v=3">
   <link rel="stylesheet" href="loans-dupes.css">
-  <link rel="stylesheet" href="suggestion.css?v=11">  <link rel="stylesheet" href="series.css?v=2">
+  <link rel="stylesheet" href="suggestion.css?v=12">  <link rel="stylesheet" href="series.css?v=2">
 </head>
 <body>
   <aside class="sidebar">
@@ -114,9 +114,18 @@
         <button type="button" class="active" data-queue-view="tiers" aria-pressed="true">Etter prioritet</button>
         <button type="button" data-queue-view="rating" aria-pressed="false">Etter popularitetsrating</button>
       </div>
+      <div class="reading-queue-filters" role="search" aria-label="Søk og filtrer leselisten">
+        <input id="readingQueueSearch" type="search" placeholder="Søk på bok, forfatter, sjanger eller serie" aria-label="Søk i leselisten">
+        <select id="readingQueueGenre" aria-label="Filtrer på sjanger"><option value="">Alle sjangre</option></select>
+        <select id="readingQueueSeries" aria-label="Filtrer på serie"><option value="">Alle serier</option></select>
+        <select id="readingQueuePopularity" aria-label="Filtrer på popularitetsrating"><option value="all">Alle ratinger</option><option value="rated">Med popularitetsrating</option><option value="unrated">Uten popularitetsrating</option></select>
+        <button id="clearReadingQueueFilters" type="button" class="quiet-button">Nullstill</button>
+      </div>
+      <p id="readingQueueResultCount" class="reading-queue-result-count" role="status"></p>
       <div class="group-switch review-switch queue-tier-tabs" id="queueTierTabs" role="tablist" aria-label="Lesekø-tiers"></div>
       <ol id="readingQueueList" class="reading-queue-list"></ol>
       <p id="readingQueueEmpty" class="statistics-empty hidden">Ingen uleste bøker i lesekøen.</p>
+      <p id="readingQueueNoResults" class="statistics-empty hidden">Ingen bøker passer søket og filtrene.</p>
       <p id="readingQueueStatus" class="notice hidden" role="status"></p>
     </section>
     <section id="ratingsView" class="hidden">
@@ -283,7 +292,7 @@
     <div class="dialog-actions"><span></span><button class="quiet-button" id="manualLookup" type="button">Søk etter ISBN</button></div>
   </dialog>
   <div id="toast" class="toast" role="status"></div>
-  <script src="/app.js?v=20261208-queue-rating"></script>
+  <script src="/app.js?v=20261208-feedback-filters"></script>
   <script defer src="loans-dupes.js?v=4"></script>
   <script defer src="series.js?v=4"></script>
   <script defer src="insights.js?v=20261126-goals"></script>
