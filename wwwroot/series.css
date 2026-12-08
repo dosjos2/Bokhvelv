@@ -33,6 +33,23 @@ button.so-book:focus-visible{border-color:var(--violet)}
 .so-gap{display:grid;place-items:center;align-content:center;gap:4px;border:2px dashed #c4bce6;background:transparent;color:var(--violet-dark);text-align:center}
 .so-gap-number{font-size:1.3rem;font-weight:800}
 .so-gap-label{font-size:.68rem;padding:0 4px}
+.series-order-intro{margin:0;color:var(--muted)}
+.series-order-list{display:grid;gap:14px}
+.series-order-card{padding:18px 20px;border:1px solid #e3def4;border-radius:22px;background:var(--white);box-shadow:var(--shadow)}
+.series-order-heading{display:grid;grid-template-columns:minmax(180px,1fr) minmax(120px,220px);gap:8px 18px;align-items:center;margin-bottom:12px}
+.series-order-heading h3{margin:0;color:var(--ink)}
+.series-order-heading span{font-size:.85rem;color:var(--muted)}
+.series-order-next{display:flex;align-items:center;gap:14px;width:100%;padding:10px;text-align:left;border:1px solid #c9c0eb;border-radius:16px;background:linear-gradient(110deg,#f1eefb,#fff);color:var(--ink);cursor:pointer;font:inherit}
+.series-order-next img,.series-order-cover-fallback{flex:0 0 58px;width:58px;height:84px;object-fit:cover;border-radius:7px}
+.series-order-cover-fallback{display:grid;place-items:center;padding:5px;background:#e9e5f7;color:var(--violet-dark);font-size:.68rem;text-align:center}
+.series-order-next>span:last-child{display:grid;gap:4px}
+.series-order-next small{color:var(--violet-dark);font-weight:700}
+.series-order-next strong{font-size:1rem}
+.series-order-next span span{color:var(--muted);font-size:.85rem}
+.series-order-label{margin:12px 0 6px;color:var(--muted);font-size:.8rem;font-weight:700}
+.series-order-remaining{display:flex;flex-wrap:wrap;gap:6px}
+.series-order-item{padding:6px 10px;border:1px solid var(--line);border-radius:999px;background:var(--white);color:var(--ink);font:inherit;font-size:.82rem;cursor:pointer}
+@media(max-width:640px){.series-order-heading{grid-template-columns:1fr}.series-order-heading .so-bar{max-width:none}}
 @keyframes so-pulse{0%,100%{box-shadow:0 0 0 0 #7564b366}50%{box-shadow:0 0 0 6px #7564b300}}
 @media (max-width:700px){
   .so-stats{grid-template-columns:repeat(2,1fr)}

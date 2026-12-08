@@ -180,6 +180,74 @@ function renderSeriesOverview() {
   container.append(...shelves.map(seriesShelfElement));
 }
 
+function renderSeriesReadingOrder() {
+  const panel = byId("seriesReadingOrderPanel");
+  if (!panel) return;
+  const shelves = buildSeriesShelves()
+    .filter(shelf => !shelf.complete)
+    .map(shelf => ({
+      ...shelf,
+      next: shelf.books.find(entry => !entry.book.read),
+      current: shelf.books.find(entry => entry.book.isCurrentlyReading && !entry.book.read)
+    }))
+    .filter(shelf => shelf.next)
+    .sort((a, b) => Number(Boolean(b.current)) - Number(Boolean(a.current))
+      || Number(b.readCount > 0) - Number(a.readCount > 0)
+      || bookCollator.compare(a.name, b.name));
+
+  panel.replaceChildren();
+  const intro = document.createElement("p");
+  intro.className = "series-order-intro";
+  intro.textContent = "Seriene er sortert med bøkene i antatt leseorden. Neste uleste bok er markert først; bindnummer hentes fra tittelen der det finnes.";
+  panel.append(intro);
+  if (!shelves.length) {
+    const empty = document.createElement("p");
+    empty.className = "statistics-empty";
+    empty.textContent = "Alle registrerte serier er lest ferdig.";
+    panel.append(empty);
+    return;
+  }
+
+  const list = document.createElement("div");
+  list.className = "series-order-list";
+  shelves.forEach(shelf => {
+    const card = document.createElement("article");
+    card.className = "series-order-card";
+    const next = shelf.next;
+    const nextBook = document.createElement("button");
+    nextBook.type = "button";
+    nextBook.className = "series-order-next";
+    const cover = next.book.coverUrl
+      ? `<img src="${escapeText(next.book.coverUrl)}" alt="" loading="lazy">`
+      : `<span class="series-order-cover-fallback">${escapeText(next.book.title)}</span>`;
+    nextBook.innerHTML = `${cover}<span><small>${next.book.isCurrentlyReading ? "Leser nå" : "Neste uleste bok"}${next.number ? ` · bind ${next.number}` : " · bindnummer ukjent"}</small><strong>${escapeText(next.book.title)}</strong><span>${escapeText(authorsOf(next.book).join(", ") || "Ukjent forfatter")}</span></span>`;
+    nextBook.addEventListener("click", () => openBook(next.book));
+    const heading = document.createElement("header");
+    heading.className = "series-order-heading";
+    const progress = Math.round(shelf.readCount / shelf.books.length * 100);
+    heading.innerHTML = `<div><h3>${escapeText(shelf.name)}</h3><span>${shelf.readCount} av ${shelf.books.length} lest</span></div><div class="so-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${shelf.books.length}" aria-valuenow="${shelf.readCount}" aria-label="Fremdrift for ${escapeText(shelf.name)}"><span style="width:${progress}%"></span></div>`;
+    const remaining = document.createElement("div");
+    remaining.className = "series-order-remaining";
+    shelf.books.filter(entry => !entry.book.read && entry.book.id !== next.book.id).forEach(entry => {
+      const item = document.createElement("button");
+      item.type = "button";
+      item.className = "series-order-item";
+      item.textContent = `${entry.number ? `Bind ${entry.number}: ` : "Uten bindnummer: "}${entry.book.title}`;
+      item.addEventListener("click", () => openBook(entry.book));
+      remaining.append(item);
+    });
+    card.append(heading, nextBook);
+    if (remaining.childElementCount) {
+      const label = document.createElement("p");
+      label.className = "series-order-label";
+      label.textContent = "Deretter";
+      card.append(label, remaining);
+    }
+    list.append(card);
+  });
+  panel.append(list);
+}
+
 let authorQuery = "";
 
 function buildAuthorShelves() {

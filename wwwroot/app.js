@@ -1511,11 +1511,15 @@ async function saveReadingQueueOrder(entries) {
 }
 function renderGroups() {
   const overview = groupViewKind === "seriesOverview";
+  const readingOrder = groupViewKind === "seriesReadingOrder";
   byId("seriesOverviewPanel")?.classList.toggle("hidden", !overview);
-  byId("authorOverviewPanel")?.classList.toggle("hidden", overview);
-  document.querySelector(".group-sort-control")?.classList.toggle("hidden", overview);
+  byId("seriesReadingOrderPanel")?.classList.toggle("hidden", !readingOrder);
+  byId("authorOverviewPanel")?.classList.toggle("hidden", overview || readingOrder);
+  document.querySelector(".group-sort-control")?.classList.toggle("hidden", overview || readingOrder);
   if (overview) {
     if (typeof renderSeriesOverview === "function") renderSeriesOverview();
+  } else if (readingOrder) {
+    if (typeof renderSeriesReadingOrder === "function") renderSeriesReadingOrder();
   } else if (typeof renderAuthorOverview === "function") {
     renderAuthorOverview();
   }

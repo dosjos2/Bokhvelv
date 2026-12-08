@@ -18,7 +18,7 @@
   <link rel="stylesheet" href="/styles.css?v=20261208-collections-merge">
   <link rel="stylesheet" href="insights.css?v=3">
   <link rel="stylesheet" href="loans-dupes.css">
-  <link rel="stylesheet" href="suggestion.css?v=12">  <link rel="stylesheet" href="series.css?v=2">
+  <link rel="stylesheet" href="suggestion.css?v=12">  <link rel="stylesheet" href="series.css?v=3">
 </head>
 <body>
   <aside class="sidebar">
@@ -95,6 +95,7 @@
         <div class="group-switch" role="group" aria-label="Vis grupper etter">
           <button type="button" class="active" data-group-kind="author">Forfattere</button>
           <button type="button" data-group-kind="seriesOverview">Serieoversikt</button>
+          <button type="button" data-group-kind="seriesReadingOrder">Neste i serien</button>
         </div>
         <div class="group-sort-control">
           <span>Sorter etter</span>
@@ -107,6 +108,7 @@
       <div id="groupList" class="group-list hidden"></div>
       <div id="authorOverviewPanel" class="series-overview"></div>
       <div id="seriesOverviewPanel" class="series-overview hidden"></div>
+      <div id="seriesReadingOrderPanel" class="series-overview hidden"></div>
     </section>
     <section id="readingQueueView" class="hidden">
       <div class="section-title"><div><h2>Lesekø</h2><p>Dra bøkene for å velge hva du vil lese først. Bruk pilene eller «Flytt til…» for å flytte bøker mellom de ti tierne. Du kan også dra en bok over en tier-fane. Tierne har ingen øvre grense.</p></div><button class="quiet-button" id="autoSortQueueButton" title="Sorter lesekøen etter serier og smak">✦ <span>Sorter automatisk</span></button></div>
@@ -313,9 +315,9 @@
     <div class="dialog-actions"><span></span><button class="quiet-button" id="manualLookup" type="button">Søk etter ISBN</button></div>
   </dialog>
   <div id="toast" class="toast" role="status"></div>
-  <script src="/app.js?v=20261208-collections-merge"></script>
+  <script src="/app.js?v=20261208-series-order"></script>
   <script defer src="loans-dupes.js?v=4"></script>
-  <script defer src="series.js?v=4"></script>
+  <script defer src="series.js?v=5"></script>
   <script defer src="insights.js?v=20261126-goals"></script>
   <script>if ("serviceWorker" in navigator) window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));</script>
 </body>
