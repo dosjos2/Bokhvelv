@@ -49,7 +49,8 @@ dotnet run
 - **Lesekø:** søk og filtrer på sjanger, serie og popularitetsrating, eller dra bøker mellom ti tiers. Bruk pilene eller «Flytt til…», sorter køen automatisk ut fra smaken din, og start lesingen direkte fra køen.
 - **Bokforslag:** forslag til neste bok med matchprosent, begrunnelser og stemningsfilter. Velg «Mer av dette» eller «Mindre av dette» for å påvirke forslag basert på lignende forfattere, sjangre og serier.
 - **Godkjenning og rangering:** nye bøker kan ligge til godkjenning, og bøker kan merkes som «ikke interessante». Egen rangeringsside.
-- **Lister:** opprett lister (for eksempel ønskeliste), marker utvalgte e-bøker og send dem til en Kindle-adresse via Gmail.
+- **Lister:** hold styr på ønskelisten og lag egne samlinger der bøker kan ligge i flere lister. Marker utvalgte e-bøker og send dem til en Kindle-adresse via Gmail.
+- **Duplikatopprydding:** sammenlign like bokoppføringer side om side, velg metadataene som skal beholdes, og slå sammen lesehistorikk, køprioritet, EPUB-filer og samlingstilknytning.
 - **Statistikk:** lest/ulest, sider lest per år, sider per dag og median sidetall i år, formater, forfattere og sjangre, med mulighet til å bla ned i tallene.
 - **Metadata:** oppslag mot Google Books med Open Library som reserve, supplert med populæritet, serier og serienummer. Synk Open Library, og en egen side for bøker som mangler metadata eller sidetall. Skann ISBN-strekkoder med kamera.
 - **Omslag:** omslagsbilder lagres lokalt i `App_Data/covers`, og manglende omslag hentes automatisk.

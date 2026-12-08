@@ -276,6 +276,17 @@ app.MapPost("/api/books", async (Book book, bool? allowDuplicate, LibraryStore s
     return Results.Ok(new { book, coverWarning });
 });
 
+app.MapPost("/api/books/merge-duplicates", async Task<IResult> (MergeDuplicateBooksRequest request, LibraryStore store, BookCoverCache covers) =>
+{
+    if (string.IsNullOrWhiteSpace(request.KeepBookId) || request.RemoveBookIds is null || request.RemoveBookIds.Count == 0)
+        return Results.BadRequest(new { error = "Velg minst én duplikatoppføring som skal slås sammen." });
+    try { request.MergedBook.CoverUrl = await covers.CacheAsync(request.MergedBook.CoverUrl) ?? request.MergedBook.CoverUrl; }
+    catch (HttpRequestException) { }
+    return await store.MergeDuplicateBooksAsync(request)
+        ? Results.NoContent()
+        : Results.Conflict(new { error = "Duplikatene kunne ikke slås sammen. Oppdater listen og prøv igjen." });
+});
+
 app.MapPut("/api/books/{id}", async (string id, Book updated, LibraryStore store, BookCoverCache covers, ILogger<Book> logger) =>
 {
     if (string.IsNullOrWhiteSpace(updated.Title))
@@ -634,6 +645,27 @@ app.MapDelete("/api/books/{id}", async (string id, LibraryStore store) =>
 
 app.MapPost("/api/books/{id}/read-again", async (string id, int? year, LibraryStore store) =>
     await store.MarkReadAgainAsync(id, year ?? DateTime.Now.Year) ? Results.NoContent() : Results.NotFound());
+
+app.MapGet("/api/book-collections", async (LibraryStore store) => Results.Ok(await store.GetBookCollectionsAsync()));
+app.MapPost("/api/book-collections", async (BookCollectionRequest request, LibraryStore store) =>
+{
+    var name = request.Name?.Trim() ?? "";
+    if (name.Length is < 1 or > 80) return Results.BadRequest(new { error = "Navnet må være mellom 1 og 80 tegn." });
+    var collection = await store.CreateBookCollectionAsync(name);
+    return collection is null ? Results.Conflict(new { error = "Du har allerede en samling med dette navnet." }) : Results.Ok(collection);
+});
+app.MapPut("/api/book-collections/{id}", async (string id, BookCollectionRequest request, LibraryStore store) =>
+{
+    var name = request.Name?.Trim() ?? "";
+    if (name.Length is < 1 or > 80) return Results.BadRequest(new { error = "Navnet må være mellom 1 og 80 tegn." });
+    return await store.RenameBookCollectionAsync(id, name) ? Results.NoContent() : Results.Conflict(new { error = "Samlingen finnes ikke, eller navnet er allerede i bruk." });
+});
+app.MapDelete("/api/book-collections/{id}", async (string id, LibraryStore store) =>
+    await store.DeleteBookCollectionAsync(id) ? Results.NoContent() : Results.NotFound());
+app.MapPost("/api/book-collections/{id}/books", async (string id, BookCollectionBookRequest request, LibraryStore store) =>
+    await store.SetBookCollectionMembershipAsync(id, request.BookId, true) ? Results.NoContent() : Results.NotFound());
+app.MapDelete("/api/book-collections/{id}/books/{bookId}", async (string id, string bookId, LibraryStore store) =>
+    await store.SetBookCollectionMembershipAsync(id, bookId, false) ? Results.NoContent() : Results.NotFound());
 
 app.MapGet("/api/wishlist-books", async (LibraryStore store) => Results.Ok(await store.GetWishlistBooksAsync()));
 app.MapPost("/api/wishlist-books", async (Book book, LibraryStore store, BookCoverCache covers) =>
@@ -1054,27 +1086,32 @@ app.MapPost("/api/kindle/send", async (SendRequest request, LibraryStore store, 
         return Results.BadRequest(new { error = "Mottakeradressen er ugyldig." });
 
     var idSet = request.BookIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
-    var books = (await store.GetBooksAsync()).Where(book => idSet.Contains(book.Id) && !string.IsNullOrWhiteSpace(book.EbookPath)).ToList();
-    if (books.Count == 0)
+    var books = (await store.GetBooksAsync()).Where(book => idSet.Contains(book.Id)).ToList();
+    var attachments = books.SelectMany(book => new[] { book.EbookPath }.Concat(book.AdditionalEbookPaths ?? [])
+        .Where(path => !string.IsNullOrWhiteSpace(path))
+        .Select(path => (Book: book, Path: store.ResolveEbookPath(path!), FileName: path == book.EbookPath && !string.IsNullOrWhiteSpace(book.EbookFileName) ? book.EbookFileName! : System.IO.Path.GetFileName(path!))))
+        .ToList();
+    if (attachments.Count == 0)
         return Results.BadRequest(new { error = "Ingen valgte bøker har en lagret ebokfil." });
 
-    var batches = new List<List<Book>>();
-    var current = new List<Book>();
+    var batches = new List<List<(Book Book, string Path, string FileName)>>();
+    var current = new List<(Book Book, string Path, string FileName)>();
     long currentSize = 0;
     const long maxBytes = 14 * 1024 * 1024;
-    foreach (var book in books)
+    foreach (var attachment in attachments)
     {
-        var path = store.ResolveEbookPath(book.EbookPath!);
-        var size = new FileInfo(path).Length;
+        if (!File.Exists(attachment.Path))
+            return Results.NotFound(new { error = $"EPUB-filen for «{attachment.Book.Title}» mangler på serveren." });
+        var size = new FileInfo(attachment.Path).Length;
         if (size > maxBytes)
-            return Results.BadRequest(new { error = $"«{book.Title}» er for stor til å sendes innenfor grensen på 20 MB per e-post." });
+            return Results.BadRequest(new { error = $"«{attachment.Book.Title}» er for stor til å sendes innenfor grensen på 20 MB per e-post." });
         if (current.Count > 0 && currentSize + size > maxBytes)
         {
             batches.Add(current);
-            current = new List<Book>();
+            current = new List<(Book Book, string Path, string FileName)>();
             currentSize = 0;
         }
-        current.Add(book);
+        current.Add(attachment);
         currentSize += size;
     }
     if (current.Count > 0) batches.Add(current);
@@ -1091,11 +1128,11 @@ app.MapPost("/api/kindle/send", async (SendRequest request, LibraryStore store, 
             Subject = batches.Count == 1 ? "Bøker til Kindle" : $"Bøker til Kindle ({index + 1}/{batches.Count})",
             Body = $"Vedlagt følger bokbatch {index + 1} av {batches.Count}. Sendt fra Bokhylle."
         };
-        foreach (var book in batches[index])
-            message.Attachments.Add(new Attachment(store.ResolveEbookPath(book.EbookPath!), book.EbookFileName ?? Path.GetFileName(book.EbookPath!)));
+        foreach (var attachment in batches[index])
+            message.Attachments.Add(new Attachment(attachment.Path, attachment.FileName));
         await client.SendMailAsync(message);
     }
-    return Results.Ok(new { batches = batches.Count, books = books.Count });
+    return Results.Ok(new { batches = batches.Count, books = books.Count, files = attachments.Count });
 });
 
 app.Run();

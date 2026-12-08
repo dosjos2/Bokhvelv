@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/base.css?v=20261104-pop2">
-  <link rel="stylesheet" href="/styles.css?v=20261208-feedback-filters">
+  <link rel="stylesheet" href="/styles.css?v=20261208-collections-merge">
   <link rel="stylesheet" href="insights.css?v=3">
   <link rel="stylesheet" href="loans-dupes.css">
   <link rel="stylesheet" href="suggestion.css?v=12">  <link rel="stylesheet" href="series.css?v=2">
@@ -166,6 +166,13 @@
       <div class="section-title"><div><h2>Ønskeliste</h2><p>Bøker du ønsker deg, med full bokinformasjon.</p></div><button class="primary-button" id="addWishlistBook">＋ Legg til bok</button></div>
       <div id="wishlistBooks" class="book-grid"></div>
       <p id="wishlistBooksEmpty" class="statistics-empty">Ønskelisten er tom.</p>
+      <div class="section-title collection-heading"><div><h2>Mine samlinger</h2><p>Lag tematiske lister. En bok kan være med i flere samlinger.</p></div></div>
+      <form id="createBookCollectionForm" class="collection-create"><input id="newBookCollectionName" maxlength="80" placeholder="Navn på ny samling" aria-label="Navn på ny samling" required><button type="submit" class="primary-button">＋ Lag samling</button></form>
+      <div id="bookCollectionTabs" class="book-collection-tabs" role="tablist" aria-label="Boksamlinger"></div>
+      <div id="bookCollectionManage" class="collection-manage hidden"><label class="field">Navn<input id="editBookCollectionName" maxlength="80"></label><button id="renameBookCollection" type="button" class="quiet-button">Gi nytt navn</button><button id="deleteBookCollection" type="button" class="quiet-button danger-button">Slett samling</button></div>
+      <div id="bookCollectionBooks" class="book-grid"></div>
+      <p id="bookCollectionEmpty" class="statistics-empty hidden">Velg en samling for å se bøkene.</p>
+      <p id="bookCollectionsStatus" class="notice hidden" role="status"></p>
       <div class="section-title"><div><h2>Flere bøker i seriene dine</h2><p>Forslag fra metadataoppslag. Legg dem til i ønskelisten når du vil.</p><p id="seriesBooksProgress" class="statistics-empty" role="status"></p></div><button class="quiet-button" id="findSeriesBooks">Hent bøker i serien</button></div>
       <div id="recommendedBooks" class="book-grid"></div>
     </section>
@@ -241,8 +248,22 @@
         <label class="field">Utlånt dato<input id="bookLoanedDate" type="date"></label>
         <label class="field">Returneres innen<input id="bookLoanDueDate" type="date"></label>
       </div>
+      <section id="bookCollectionPicker" class="book-collection-picker hidden" aria-label="Samlinger">
+        <h3>Samlinger</h3><p>Legg denne boka i én eller flere av samlingene dine.</p>
+        <div id="bookCollectionMemberships" class="collection-memberships"></div>
+      </section>
       <div class="dialog-actions"><button type="button" class="quiet-button hidden" id="readAgain">Les på nytt</button><button type="button" class="quiet-button danger-button hidden" id="deleteBook">Slett bok</button><span></span><button type="button" class="quiet-button" data-close>Avbryt</button><button class="primary-button" type="submit">Lagre bok</button></div>
     </form>
+  </dialog>
+
+  <dialog id="duplicateMergeDialog" class="dialog wide-dialog duplicate-merge-dialog">
+    <div class="dialog-head"><div><div class="eyebrow">OPPRYDDING</div><h2>Slå sammen duplikater</h2></div><button type="button" class="close-button" data-close>×</button></div>
+    <p class="dialog-copy">Velg hvilken oppføring som skal beholde ID-en, og velg hvilken verdi som skal brukes for hvert felt. Lesehistorikk, prioritet, samlingstilknytning og alle EPUB-filer blir samlet automatisk.</p>
+    <label class="field">Behold som hovedoppføring<select id="duplicateMergeKeeper"></select></label>
+    <p id="duplicateMergeKeepHint" class="muted"></p>
+    <div id="duplicateMergeMatrix" class="duplicate-merge-matrix"></div>
+    <p id="duplicateMergeStatus" class="notice hidden" role="status"></p>
+    <div class="dialog-actions"><span></span><button type="button" class="quiet-button" data-close>Avbryt</button><button type="button" id="confirmDuplicateMerge" class="primary-button">Slå sammen</button></div>
   </dialog>
 
   <dialog id="importDialog" class="dialog">
@@ -292,7 +313,7 @@
     <div class="dialog-actions"><span></span><button class="quiet-button" id="manualLookup" type="button">Søk etter ISBN</button></div>
   </dialog>
   <div id="toast" class="toast" role="status"></div>
-  <script src="/app.js?v=20261208-feedback-filters"></script>
+  <script src="/app.js?v=20261208-collections-merge"></script>
   <script defer src="loans-dupes.js?v=4"></script>
   <script defer src="series.js?v=4"></script>
   <script defer src="insights.js?v=20261126-goals"></script>

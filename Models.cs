@@ -15,6 +15,7 @@ public sealed class Book
     public int? PageCount { get; set; }
     public int? EpubPositions { get; set; }
     public string? EbookFileName { get; set; }
+    public List<string> AdditionalEbookPaths { get; set; } = [];
     public string AmazonAsin { get; set; } = "";
     public bool IsKindle { get; set; }
     public string Series { get; set; } = "";
@@ -50,8 +51,19 @@ public sealed class Wishlist
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
 
+public sealed class BookCollection
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string Name { get; set; } = "";
+    public List<string> BookIds { get; set; } = [];
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
 public sealed record SendRequest(string Recipient, List<string> BookIds);
 public sealed record QueueEntry(string Id, int Tier);
+public sealed record BookCollectionRequest(string Name);
+public sealed record BookCollectionBookRequest(string BookId);
+public sealed record MergeDuplicateBooksRequest(string KeepBookId, List<string> RemoveBookIds, Book MergedBook);
 public sealed record SuggestionFeedbackRequest(string BookId, int Preference);
 public sealed record SuggestionFeedback(string BookId, int Preference, string Title, List<string> Authors, string Genre, string Series, DateTime UpdatedAt);
 public sealed record ReadOccurrence(string BookId, int Year);

@@ -4,6 +4,8 @@ let books = [];
 let wishlistBooks = [];
 let recommendedBooks = [];
 let suggestionFeedback = [];
+let bookCollections = [];
+let selectedBookCollectionId = null;
 let seriesBooksScan = { status: "idle" };
 let seriesBooksScanActive = false;
 let wishlistBookMode = false;
@@ -99,10 +101,11 @@ async function refresh() {
   books = (await api("/api/books")).books.map(hideTitleVolume);
   pendingApprovalBooks = await api("/api/books/pending-approval");
   selected.forEach(id => {
-    if (!books.some(book => book.id === id && book.ebookPath && !book.notInteresting && !book.pendingApproval))
+    if (!books.some(book => book.id === id && (book.ebookPath || book.additionalEbookPaths?.length) && !book.notInteresting && !book.pendingApproval))
       selected.delete(id);
   });
   wishlistBooks = await api("/api/wishlist-books");
+  bookCollections = await api("/api/book-collections");
   recommendedBooks = await api("/api/recommended-books");
   suggestionFeedback = await api("/api/suggestion-feedback");
   seriesBooksScan = await api("/api/series-books-scan");
@@ -115,6 +118,7 @@ async function refresh() {
   renderNotInterestingBooks();
   renderApprovalBooks();
   renderWishlistBooks();
+  renderBookCollections();
   renderOpenLibraryUnmatched();
   renderReadingQueue();
   renderNextBookSuggestion();
@@ -319,7 +323,7 @@ function renderApprovalBooks() {
         book.isbn ? `ISBN ${book.isbn}` : "",
         book.amazonAsin ? `ASIN ${book.amazonAsin}` : "",
         book.pageCount ? `${book.pageCount} sider` : "",
-        book.ebookPath ? "EPUB" : ""
+        (book.ebookPath || book.additionalEbookPaths?.length) ? "EPUB" : ""
       ].filter(Boolean).join(" · ");
       card.innerHTML = `<div class="approval-book-info"><h3>${escapeText(book.title)}</h3><p>${escapeText(authors)}</p>${details ? `<small>${escapeText(details)}</small>` : ""}</div><div class="approval-book-actions"><button type="button" class="quiet-button" data-action="edit">Rediger</button><button type="button" class="quiet-button" data-action="sync">↻ Open Library</button><button type="button" class="primary-button" data-action="approve">Godkjenn</button><button type="button" class="quiet-button approval-ignore" data-action="ignore">Ikke interessant</button><button type="button" class="quiet-button approval-delete" data-action="delete">Slett</button></div>`;
       card.querySelector('[data-action="edit"]').addEventListener("click", () => openBook(book));
@@ -405,6 +409,87 @@ function renderWishlistBooks(recommendedOnly = false) {
   if (!recommendedOnly) renderCards(byId("wishlistBooks"), wishlistBooks);
   renderCards(byId("recommendedBooks"), recommendedBooks, true);
   if (!recommendedOnly) byId("wishlistBooksEmpty").classList.toggle("hidden", wishlistBooks.length > 0);
+}
+function renderBookCollections() {
+  const tabs = byId("bookCollectionTabs");
+  const list = byId("bookCollectionBooks");
+  byId("createBookCollectionForm").querySelectorAll("input, button").forEach(control => { control.disabled = !isAuthed; });
+  tabs.replaceChildren();
+  list.replaceChildren();
+  if (!bookCollections.some(collection => collection.id === selectedBookCollectionId))
+    selectedBookCollectionId = bookCollections[0]?.id ?? null;
+  bookCollections.forEach(collection => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.role = "tab";
+    button.className = selectedBookCollectionId === collection.id ? "active" : "";
+    button.setAttribute("aria-selected", String(selectedBookCollectionId === collection.id));
+    button.textContent = `${collection.name} (${collection.bookIds.length})`;
+    button.addEventListener("click", () => { selectedBookCollectionId = collection.id; renderBookCollections(); });
+    tabs.append(button);
+  });
+  const selectedCollection = bookCollections.find(collection => collection.id === selectedBookCollectionId);
+  byId("bookCollectionManage").classList.toggle("hidden", !selectedCollection);
+  byId("renameBookCollection").disabled = !isAuthed || !selectedCollection;
+  byId("deleteBookCollection").disabled = !isAuthed || !selectedCollection;
+  byId("editBookCollectionName").value = selectedCollection?.name ?? "";
+  const memberBooks = selectedCollection ? selectedCollection.bookIds.map(id => books.find(book => book.id === id)).filter(Boolean) : [];
+  byId("bookCollectionEmpty").textContent = selectedCollection
+    ? memberBooks.length ? "" : "Denne samlingen er tom. Åpne en bok og legg den til i samlingen."
+    : "Lag en samling for å samle bøker etter tema, anledning eller leseprosjekt.";
+  byId("bookCollectionEmpty").classList.toggle("hidden", !!selectedCollection && memberBooks.length > 0);
+  memberBooks.forEach(book => {
+    const card = document.createElement("article");
+    card.className = "book-card collection-book-card";
+    const cover = book.coverUrl ? `<img src="${escapeText(book.coverUrl)}" alt="" onerror="this.remove()">` : `<span class="cover-placeholder">${escapeText(book.title)}</span>`;
+    card.innerHTML = `<div class="cover">${cover}</div><div class="book-info"><button type="button" class="collection-open-book"><div class="book-title">${escapeText(book.title)}</div><div class="book-author">${escapeText(authorsOf(book).join(", ") || "Ukjent forfatter")}</div></button><button type="button" class="quiet-button collection-remove-book" ${isAuthed ? "" : "disabled"}>Fjern fra samlingen</button></div>`;
+    card.querySelector(".collection-open-book").addEventListener("click", () => openBook(book));
+    card.querySelector(".collection-remove-book").addEventListener("click", async event => {
+      const button = event.currentTarget; button.disabled = true;
+      try {
+        await api(`/api/book-collections/${encodeURIComponent(selectedCollection.id)}/books/${encodeURIComponent(book.id)}`, { method: "DELETE" });
+        bookCollections = await api("/api/book-collections");
+        renderBookCollections();
+        toast("Boken er fjernet fra samlingen.");
+      } catch (error) { button.disabled = false; reportError(error); }
+    });
+    list.append(card);
+  });
+}
+function renderBookCollectionPicker(book) {
+  const picker = byId("bookCollectionPicker");
+  const memberships = byId("bookCollectionMemberships");
+  memberships.replaceChildren();
+  const isLibraryBook = book?.id && books.some(item => item.id === book.id && !item.notInteresting && !item.pendingApproval);
+  picker.classList.toggle("hidden", !isLibraryBook || wishlistBookMode);
+  if (!isLibraryBook || wishlistBookMode) return;
+  if (!bookCollections.length) {
+    memberships.textContent = "Du har ingen samlinger ennå. Lag en på Ønskeliste-siden.";
+    return;
+  }
+  bookCollections.forEach(collection => {
+    const label = document.createElement("label");
+    label.className = "check-field collection-membership";
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.checked = collection.bookIds.includes(book.id);
+    checkbox.disabled = !isAuthed;
+    const text = document.createElement("span"); text.textContent = collection.name;
+    checkbox.addEventListener("change", async () => {
+      checkbox.disabled = true;
+      try {
+        await api(`/api/book-collections/${encodeURIComponent(collection.id)}/books`, {
+          method: checkbox.checked ? "POST" : "DELETE",
+          headers: checkbox.checked ? { "Content-Type": "application/json" } : undefined,
+          body: checkbox.checked ? JSON.stringify({ bookId: book.id }) : undefined
+        });
+        bookCollections = await api("/api/book-collections");
+        renderBookCollectionPicker(book);
+        renderBookCollections();
+      } catch (error) { checkbox.checked = !checkbox.checked; checkbox.disabled = !isAuthed; reportError(error); }
+    });
+    label.append(checkbox, text); memberships.append(label);
+  });
 }
 function renderSeriesBooksProgress() {
   const status = byId("seriesBooksProgress");
@@ -857,7 +942,7 @@ function switchView(view) {
     section.classList.toggle("hidden", name !== view);
   });
   byId("pageTitle").textContent = view === "wishlist" ? "Bøker på listen." : view === "groups" ? "Finn bøkene i sammenheng." : "Et hjem for alle bøkene dine.";
-  byId("pageSubtitle").textContent = view === "wishlist" ? "Hold styr på bøker du har lyst til å lese." : view === "groups" ? "Utforsk samlingen etter forfatter eller serie." : "Samlet på ett sted, uansett hvor du fant dem.";
+  byId("pageSubtitle").textContent = view === "wishlist" ? "Hold styr på ønskelista og egne samlinger." : view === "groups" ? "Utforsk samlingen etter forfatter eller serie." : "Samlet på ett sted, uansett hvor du fant dem.";
   document.querySelector(".page-heading").classList.toggle("hidden", view !== "library");
   if (view === "groups") renderGroups();
   if (view === "approval") renderApprovalBooks();
@@ -906,35 +991,122 @@ function duplicateGroups() {
   return [...groups.values()].filter(group => group.length > 1)
     .sort((a, b) => bookCollator.compare(a[0].title, b[0].title));
 }
-function mergeDuplicateBooks(keep, others) {
-  const all = [keep, ...others];
+let duplicateMergeGroup = [];
+const duplicateMergeFields = [
+  ["title", "Tittel", book => book.title],
+  ["authors", "Forfattere", book => authorsOf(book).join(", ")],
+  ["isbn", "ISBN", book => book.isbn],
+  ["genre", "Sjanger", book => book.genre],
+  ["series", "Serie", book => book.series],
+  ["description", "Beskrivelse", book => book.description],
+  ["publisher", "Forlag", book => book.publisher],
+  ["pageCount", "Sidetall", book => book.pageCount],
+  ["epubPositions", "E-bokposisjoner", book => book.epubPositions],
+  ["coverUrl", "Omslag", book => book.coverUrl],
+  ["amazonAsin", "Amazon ASIN", book => book.amazonAsin],
+  ["rating", "Personlig rating", book => book.rating],
+  ["popularity", "Popularitetsrating", book => book.popularityRating ? `${book.popularityRating} / 5 · ${book.popularityCount ?? 0} vurderinger` : ""],
+  ["loanedTo", "Utlånt til", book => book.loanedTo],
+  ["loanedDate", "Utlånt dato", book => book.loanedDate],
+  ["loanDueDate", "Returfrist", book => book.loanDueDate],
+  ["ebookPath", "EPUB-filer", book => [book.ebookPath, ...(book.additionalEbookPaths ?? [])].filter(Boolean).join(" · ")]
+];
+function duplicateFieldText(field, book) {
+  const value = field[2](book);
+  if (value === null || value === undefined || value === "") return "—";
+  if (field[0] === "rating" || field[0] === "popularityRating") return `${value} / 5`;
+  return String(value);
+}
+function openDuplicateMerge(keep, group) {
+  duplicateMergeGroup = group;
+  byId("duplicateMergeStatus").classList.add("hidden");
+  const select = byId("duplicateMergeKeeper");
+  select.replaceChildren(...group.map(book => {
+    const option = new Option(`${book.title} · ${authorsOf(book).join(", ") || "Ukjent forfatter"} · ${book.format}`, book.id);
+    return option;
+  }));
+  select.value = keep.id;
+  const matrix = byId("duplicateMergeMatrix");
+  matrix.replaceChildren();
+  const grid = document.createElement("div");
+  grid.className = "duplicate-merge-table";
+  const header = document.createElement("div");
+  header.className = "duplicate-merge-header duplicate-merge-row";
+  const gridColumns = `minmax(115px, .7fr) repeat(${group.length}, minmax(190px, 1fr))`;
+  header.style.gridTemplateColumns = gridColumns;
+  const fieldHeader = document.createElement("strong"); fieldHeader.textContent = "Felt"; header.append(fieldHeader);
+  group.forEach(book => {
+    const column = document.createElement("strong");
+    column.textContent = `${book.title} · ${book.format}${book.read ? " · Lest" : ""}`;
+    header.append(column);
+  });
+  grid.append(header);
+  duplicateMergeFields.forEach(field => {
+    const row = document.createElement("div"); row.className = "duplicate-merge-row";
+    row.style.gridTemplateColumns = gridColumns;
+    const label = document.createElement("b"); label.textContent = field[1]; row.append(label);
+    const preferred = group.find(book => book.id === keep.id && field[2](book) !== null && field[2](book) !== undefined && field[2](book) !== "")
+      ?? group.find(book => field[2](book) !== null && field[2](book) !== undefined && field[2](book) !== "")
+      ?? keep;
+    group.forEach(book => {
+      const cell = document.createElement("label"); cell.className = "duplicate-merge-cell";
+      const radio = document.createElement("input");
+      radio.type = "radio"; radio.name = `merge-${field[0]}`; radio.value = book.id; radio.checked = book.id === preferred.id;
+      const value = document.createElement("span"); value.textContent = duplicateFieldText(field, book); value.title = value.textContent;
+      cell.append(radio, value); row.append(cell);
+    });
+    grid.append(row);
+  });
+  const automatic = document.createElement("p");
+  automatic.className = "notice duplicate-merge-automatic";
+  automatic.textContent = "Lestestatus og leseår slås sammen. Den høyeste køprioriteten beholdes. E-bok og fysisk format kombineres; alle EPUB-filer beholdes, og du velger hovedfilen over.";
+  matrix.append(grid, automatic);
+  renderDuplicateMergeChooserKeepText(keep);
+  byId("duplicateMergeDialog").showModal();
+}
+function buildMergedBookFromWizard() {
+  const keepBookId = byId("duplicateMergeKeeper").value;
+  const keep = duplicateMergeGroup.find(book => book.id === keepBookId);
   const merged = { ...keep };
-  for (const field of ["coverUrl", "isbn", "series", "genre", "description", "ebookPath", "amazonAsin", "pageCount", "readYear", "rating"]) {
-    if (merged[field] === undefined || merged[field] === null || merged[field] === "" || merged[field] === 0)
-      merged[field] = all.map(book => book[field]).find(value => value !== undefined && value !== null && value !== "" && value !== 0) ?? merged[field];
-  }
-  merged.read = all.some(book => book.read);
-  merged.isKindle = all.some(book => book.isKindle);
-  const hasEbook = all.some(book => book.format !== "Physical");
-  const hasPhysical = all.some(book => book.format !== "Ebook");
-  merged.format = hasEbook && hasPhysical ? "Both" : hasPhysical ? "Physical" : "Ebook";
-  return merged;
+  duplicateMergeFields.forEach(field => {
+    const selectedId = byId("duplicateMergeMatrix").querySelector(`input[name="merge-${field[0]}"]:checked`)?.value;
+    const source = duplicateMergeGroup.find(book => book.id === selectedId) ?? keep;
+    if (field[0] === "popularity") {
+      merged.popularityRating = source.popularityRating;
+      merged.popularityCount = source.popularityCount;
+      merged.popularityCheckedAt = source.popularityCheckedAt;
+    } else merged[field[0]] = source[field[0]];
+    if (field[0] === "ebookPath") {
+      merged.ebookPath = source.ebookPath || source.additionalEbookPaths?.[0] || null;
+      merged.ebookFileName = source.ebookPath ? source.ebookFileName : null;
+    }
+  });
+  const years = [...new Set(duplicateMergeGroup.flatMap(book => [...(book.readYears ?? []), ...(book.readYear ? [book.readYear] : [])]))].sort((a, b) => a - b);
+  merged.read = duplicateMergeGroup.some(book => book.read) || years.length > 0;
+  merged.readYears = years;
+  merged.readYear = years.at(-1) ?? null;
+  merged.noSeries = !merged.series && duplicateMergeGroup.some(book => book.noSeries);
+  merged.isCurrentlyReading = !merged.read && duplicateMergeGroup.some(book => book.isCurrentlyReading);
+  merged.currentPage = merged.isCurrentlyReading
+    ? merged.currentPage ?? duplicateMergeGroup.find(book => book.isCurrentlyReading && book.currentPage)?.currentPage ?? null
+    : null;
+  merged.queueTier = duplicateMergeGroup.map(book => book.queueTier).filter(Number.isInteger).sort((a, b) => a - b)[0] ?? null;
+  merged.isKindle = duplicateMergeGroup.some(book => book.isKindle);
+  merged.format = duplicateMergeGroup.some(book => book.format !== "Physical")
+    ? duplicateMergeGroup.some(book => book.format !== "Ebook") ? "Both" : "Ebook"
+    : "Physical";
+  const ebookPaths = [...new Set(duplicateMergeGroup.flatMap(book => [book.ebookPath, ...(book.additionalEbookPaths ?? [])]).filter(Boolean))];
+  merged.additionalEbookPaths = ebookPaths.filter(path => path !== merged.ebookPath);
+  return { keepBookId, removeBookIds: duplicateMergeGroup.filter(book => book.id !== keepBookId).map(book => book.id), mergedBook: merged };
 }
 async function resolveDuplicate(keep, group, action) {
   const others = group.filter(book => book.id !== keep.id);
   const status = byId("duplicatesStatus");
   status.classList.add("hidden");
   try {
-    if (action === "merge") {
-      if (!confirm(`Slå sammen ${group.length} oppføringer til «${keep.title}»? De andre slettes, og formatet blir oppdatert.`)) return;
-      await api(`/api/books/${encodeURIComponent(keep.id)}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(mergeDuplicateBooks(keep, others)) });
-      for (const other of others) await api(`/api/books/${encodeURIComponent(other.id)}`, { method: "DELETE" });
-      toast("Bøkene er slått sammen.");
-    } else {
-      if (!confirm(`Slette denne oppføringen av «${keep.title}»?`)) return;
-      await api(`/api/books/${encodeURIComponent(keep.id)}`, { method: "DELETE" });
-      toast("Duplikatet er slettet.");
-    }
+    if (!confirm(`Slette denne oppføringen av «${keep.title}»?`)) return;
+    await api(`/api/books/${encodeURIComponent(keep.id)}`, { method: "DELETE" });
+    toast("Duplikatet er slettet.");
     await refresh();
   } catch (error) { reportError(error, status); }
 }
@@ -953,15 +1125,40 @@ function renderDuplicates() {
       const row = document.createElement("div");
       row.className = "duplicate-row";
       const details = [formatNames[book.format] || book.format, book.read ? "Lest" : "Ikke lest", book.readYear, book.isbn ? `ISBN ${book.isbn}` : "", book.series].filter(Boolean).join(" · ");
-      row.innerHTML = `<span>${escapeText(details)}</span><span class="duplicate-actions"><button type="button" class="quiet-button" data-act="open">Åpne</button><button type="button" class="primary-button" data-act="merge">Behold og slå sammen</button><button type="button" class="quiet-button" data-act="delete">Slett</button></span>`;
+      row.innerHTML = `<span>${escapeText(details)}</span><span class="duplicate-actions"><button type="button" class="quiet-button" data-act="open">Åpne</button><button type="button" class="primary-button" data-act="merge">Sammenlign og slå sammen</button><button type="button" class="quiet-button" data-act="delete">Slett</button></span>`;
       row.querySelector('[data-act="open"]').addEventListener("click", () => openBook(book));
-      row.querySelector('[data-act="merge"]').addEventListener("click", () => resolveDuplicate(book, group, "merge"));
-      row.querySelector('[data-act="delete"]').addEventListener("click", () => resolveDuplicate(book, group, "delete"));
+      const mergeButton = row.querySelector('[data-act="merge"]'); mergeButton.disabled = !isAuthed;
+      mergeButton.addEventListener("click", () => openDuplicateMerge(book, group));
+      const deleteButton = row.querySelector('[data-act="delete"]'); deleteButton.disabled = !isAuthed;
+      deleteButton.addEventListener("click", () => resolveDuplicate(book, group, "delete"));
       card.append(row);
     });
     list.append(card);
   });
 }
+byId("duplicateMergeKeeper").addEventListener("change", event => {
+  const keep = duplicateMergeGroup.find(book => book.id === event.target.value);
+  if (keep) renderDuplicateMergeChooserKeepText(keep);
+});
+function renderDuplicateMergeChooserKeepText(keep) {
+  const hint = byId("duplicateMergeKeepHint");
+  if (hint) hint.textContent = `Hovedoppføringen beholder ID-en til «${keep.title}».`;
+}
+byId("confirmDuplicateMerge").addEventListener("click", async event => {
+  const request = buildMergedBookFromWizard();
+  const keeper = duplicateMergeGroup.find(book => book.id === request.keepBookId);
+  if (!keeper || !confirm(`Slå sammen ${duplicateMergeGroup.length} oppføringer til «${keeper.title}»? Lesehistorikk, EPUB-filer og samlingstilknytning beholdes.`)) return;
+  const button = event.currentTarget;
+  button.disabled = true;
+  byId("duplicateMergeStatus").classList.add("hidden");
+  try {
+    await api("/api/books/merge-duplicates", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(request) });
+    byId("duplicateMergeDialog").close();
+    await refresh();
+    toast("Duplikatene er slått sammen.");
+  } catch (error) { showError(error instanceof Error ? error.message : String(error), byId("duplicateMergeStatus")); }
+  finally { button.disabled = false; }
+});
 function renderMissingCovers() {
   const list = byId("missingCoversList");
   const booksWithoutCover = libraryBooks().filter(book => missingCoverIds.has(book.id))
@@ -1395,6 +1592,7 @@ function openBook(book = null, lookupSource = "all") {
   byId("bookLoanedTo").value = book?.loanedTo || "";
   byId("bookLoanedDate").value = book?.loanedDate || "";
   byId("bookLoanDueDate").value = book?.loanDueDate || "";
+  renderBookCollectionPicker(book);
   byId("bookDialog").showModal();
 }
 function fillFromMetadata(book) {
@@ -1784,11 +1982,47 @@ byId("sendButton").addEventListener("click", () => {
 byId("sendForm").addEventListener("submit", async event => {
   event.preventDefault();
   try {
-    const result = await api("/api/kindle/send", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ recipient: byId("sendRecipient").value, bookIds: books.filter(book => selected.has(book.id) && book.ebookPath).map(book => book.id) }) });
+    const result = await api("/api/kindle/send", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ recipient: byId("sendRecipient").value, bookIds: books.filter(book => selected.has(book.id) && (book.ebookPath || book.additionalEbookPaths?.length)).map(book => book.id) }) });
     byId("sendDialog").close(); toast(`${result.books} bøker sendt i ${result.batches} e-post(er).`);
   } catch (error) { reportError(error, byId("sendStatus")); }
 });
 byId("addWishlistBook").addEventListener("click", () => { openBook(); wishlistBookMode = true; byId("deleteBook").classList.add("hidden"); byId("bookDialogTitle").textContent = "Legg til i ønskelisten"; });
+byId("createBookCollectionForm").addEventListener("submit", async event => {
+  event.preventDefault();
+  const input = byId("newBookCollectionName");
+  const submit = event.currentTarget.querySelector("button[type=submit]");
+  submit.disabled = true;
+  try {
+    const collection = await api("/api/book-collections", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: input.value.trim() }) });
+    bookCollections = await api("/api/book-collections");
+    selectedBookCollectionId = collection.id;
+    input.value = ""; renderBookCollections();
+    toast(`Samlingen «${collection.name}» er opprettet.`);
+  } catch (error) { reportError(error, byId("bookCollectionsStatus")); }
+  finally { submit.disabled = false; }
+});
+byId("renameBookCollection").addEventListener("click", async event => {
+  const collection = bookCollections.find(item => item.id === selectedBookCollectionId);
+  if (!collection) return;
+  const button = event.currentTarget; button.disabled = true;
+  try {
+    await api(`/api/book-collections/${encodeURIComponent(collection.id)}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: byId("editBookCollectionName").value.trim() }) });
+    bookCollections = await api("/api/book-collections"); renderBookCollections(); toast("Samlingen er oppdatert.");
+  } catch (error) { reportError(error, byId("bookCollectionsStatus")); }
+  finally { button.disabled = false; }
+});
+byId("deleteBookCollection").addEventListener("click", async event => {
+  const collection = bookCollections.find(item => item.id === selectedBookCollectionId);
+  if (!collection || !confirm(`Slette samlingen «${collection.name}»? Bøkene beholdes i biblioteket.`)) return;
+  const button = event.currentTarget; button.disabled = true;
+  try {
+    await api(`/api/book-collections/${encodeURIComponent(collection.id)}`, { method: "DELETE" });
+    bookCollections = await api("/api/book-collections");
+    selectedBookCollectionId = bookCollections[0]?.id ?? null;
+    renderBookCollections(); toast("Samlingen er slettet.");
+  } catch (error) { reportError(error, byId("bookCollectionsStatus")); }
+  finally { button.disabled = false; }
+});
 byId("findSeriesBooks").addEventListener("click", async event => {
   const button = event.currentTarget; button.disabled = true; seriesBooksScanActive = true; renderSeriesBooksProgress();
   const poll = setInterval(async () => {

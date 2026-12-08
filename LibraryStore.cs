@@ -55,6 +55,12 @@ public sealed class LibraryStore(IWebHostEnvironment environment)
                     book.NoSeries = false;
                 }
                 book.PendingApproval = books[index].PendingApproval;
+                book.EbookPath ??= books[index].EbookPath;
+                book.EbookFileName ??= books[index].EbookFileName;
+                book.AdditionalEbookPaths = (books[index].AdditionalEbookPaths ?? new List<string>()).Concat(book.AdditionalEbookPaths ?? new List<string>())
+                    .Where(path => !string.IsNullOrWhiteSpace(path) && !string.Equals(path, book.EbookPath, StringComparison.OrdinalIgnoreCase))
+                    .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                book.ReadYears = (books[index].ReadYears ?? new List<int>()).Concat(book.ReadYears ?? new List<int>()).Distinct().Order().ToList();
                 book.PopularityRating ??= books[index].PopularityRating;
                 book.PopularityCount ??= books[index].PopularityCount;
                 book.PopularityCheckedAt ??= books[index].PopularityCheckedAt;
@@ -545,9 +551,22 @@ public sealed class LibraryStore(IWebHostEnvironment environment)
             var unmatched = await ReadAsync<string>("openlibrary-unmatched.json");
             if (unmatched.RemoveAll(unmatchedId => unmatchedId == id) > 0)
                 await WriteAsync("openlibrary-unmatched.json", unmatched);
+            var collections = await ReadAsync<BookCollection>("book-collections.json");
+            var collectionsChanged = false;
+            foreach (var collection in collections)
+                collectionsChanged |= collection.BookIds.RemoveAll(bookId => bookId == id) > 0;
+            if (collectionsChanged) await WriteAsync("book-collections.json", collections);
+            var feedback = await ReadAsync<SuggestionFeedback>("suggestion-feedback.json");
+            if (feedback.RemoveAll(item => item.BookId == id) > 0)
+                await WriteAsync("suggestion-feedback.json", feedback);
             if (!string.IsNullOrWhiteSpace(book.EbookPath))
             {
                 var path = ResolveEbookPath(book.EbookPath);
+                if (File.Exists(path)) File.Delete(path);
+            }
+            foreach (var additionalPath in book.AdditionalEbookPaths ?? [])
+            {
+                var path = ResolveEbookPath(additionalPath);
                 if (File.Exists(path)) File.Delete(path);
             }
             return true;
@@ -559,6 +578,168 @@ public sealed class LibraryStore(IWebHostEnvironment environment)
     {
         await _gate.WaitAsync();
         try { return await ReadAsync<Wishlist>("wishlists.json"); }
+        finally { _gate.Release(); }
+    }
+
+    public async Task<List<BookCollection>> GetBookCollectionsAsync()
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            var books = await ReadAsync<Book>("books.json");
+            var ids = books.Select(book => book.Id).ToHashSet(StringComparer.Ordinal);
+            var collections = await ReadAsync<BookCollection>("book-collections.json");
+            foreach (var collection in collections)
+                collection.BookIds = (collection.BookIds ?? []).Where(ids.Contains).Distinct(StringComparer.Ordinal).ToList();
+            return collections;
+        }
+        finally { _gate.Release(); }
+    }
+
+    public async Task<BookCollection?> CreateBookCollectionAsync(string name)
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            var collections = await ReadAsync<BookCollection>("book-collections.json");
+            if (collections.Any(item => string.Equals(item.Name.Trim(), name.Trim(), StringComparison.OrdinalIgnoreCase))) return null;
+            var collection = new BookCollection { Name = name.Trim() };
+            collections.Add(collection);
+            await WriteAsync("book-collections.json", collections);
+            return collection;
+        }
+        finally { _gate.Release(); }
+    }
+
+    public async Task<bool> RenameBookCollectionAsync(string id, string name)
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            var collections = await ReadAsync<BookCollection>("book-collections.json");
+            if (collections.Any(item => item.Id != id && string.Equals(item.Name.Trim(), name.Trim(), StringComparison.OrdinalIgnoreCase))) return false;
+            var collection = collections.FirstOrDefault(item => item.Id == id);
+            if (collection is null) return false;
+            collection.Name = name.Trim();
+            await WriteAsync("book-collections.json", collections);
+            return true;
+        }
+        finally { _gate.Release(); }
+    }
+
+    public async Task<bool> DeleteBookCollectionAsync(string id)
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            var collections = await ReadAsync<BookCollection>("book-collections.json");
+            if (collections.RemoveAll(item => item.Id == id) == 0) return false;
+            await WriteAsync("book-collections.json", collections);
+            return true;
+        }
+        finally { _gate.Release(); }
+    }
+
+    public async Task<bool> SetBookCollectionMembershipAsync(string collectionId, string bookId, bool add)
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            var books = await ReadAsync<Book>("books.json");
+            if (add && !books.Any(book => book.Id == bookId && !book.PendingApproval && !book.NotInteresting)) return false;
+            var collections = await ReadAsync<BookCollection>("book-collections.json");
+            var collection = collections.FirstOrDefault(item => item.Id == collectionId);
+            if (collection is null) return false;
+            collection.BookIds ??= [];
+            if (add && !collection.BookIds.Contains(bookId, StringComparer.Ordinal)) collection.BookIds.Add(bookId);
+            if (!add) collection.BookIds.RemoveAll(id => id == bookId);
+            await WriteAsync("book-collections.json", collections);
+            return true;
+        }
+        finally { _gate.Release(); }
+    }
+
+    public async Task<bool> MergeDuplicateBooksAsync(MergeDuplicateBooksRequest request)
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            var books = await ReadAsync<Book>("books.json");
+            var keep = books.FirstOrDefault(book => book.Id == request.KeepBookId);
+            var removeIds = request.RemoveBookIds.Where(id => !string.IsNullOrWhiteSpace(id) && id != request.KeepBookId)
+                .Distinct(StringComparer.Ordinal).ToHashSet(StringComparer.Ordinal);
+            if (keep is null || removeIds.Count == 0 || request.MergedBook is null) return false;
+            var group = books.Where(book => book.Id == keep.Id || removeIds.Contains(book.Id)).ToList();
+            if (group.Count != removeIds.Count + 1 || group.Any(book => book.PendingApproval || book.NotInteresting)
+                || group.Any(book => !string.Equals(BookKey(book), BookKey(keep), StringComparison.OrdinalIgnoreCase))) return false;
+
+            var merged = request.MergedBook;
+            merged.Id = keep.Id;
+            merged.Authors ??= [];
+            merged.PendingApproval = false;
+            merged.NotInteresting = false;
+            merged.IsKindle = group.Any(book => book.IsKindle);
+            var hasEbook = group.Any(book => book.Format is BookFormat.Ebook or BookFormat.Both);
+            var hasPhysical = group.Any(book => book.Format is BookFormat.Physical or BookFormat.Both);
+            merged.Format = hasEbook && hasPhysical ? BookFormat.Both : hasPhysical ? BookFormat.Physical : BookFormat.Ebook;
+
+            var allEbookPaths = group.SelectMany(book => (book.AdditionalEbookPaths ?? []).Append(book.EbookPath ?? ""))
+                .Where(path => !string.IsNullOrWhiteSpace(path)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var primaryEbookPath = allEbookPaths.Contains(merged.EbookPath ?? "", StringComparer.OrdinalIgnoreCase)
+                ? merged.EbookPath : allEbookPaths.FirstOrDefault();
+            merged.EbookPath = primaryEbookPath;
+            merged.AdditionalEbookPaths = allEbookPaths.Where(path => !string.Equals(path, primaryEbookPath, StringComparison.OrdinalIgnoreCase)).ToList();
+
+            var history = await ReadAsync<ReadOccurrence>("read-history.json");
+            var years = group.SelectMany(book => (book.ReadYears ?? []).Append(book.ReadYear ?? 0))
+                .Concat(history.Where(item => group.Any(book => book.Id == item.BookId)).Select(item => item.Year))
+                .Where(year => year > 0).Distinct().Order().ToList();
+            merged.Read = group.Any(book => book.Read) || years.Count > 0;
+            merged.ReadYears = years;
+            merged.ReadYear = years.Count > 0 ? years[^1] : null;
+            merged.IsCurrentlyReading = !merged.Read && group.Any(book => book.IsCurrentlyReading);
+            if (!merged.IsCurrentlyReading) merged.CurrentPage = null;
+            else if (merged.CurrentPage is null)
+                merged.CurrentPage = group.FirstOrDefault(book => book.IsCurrentlyReading && book.CurrentPage.HasValue)?.CurrentPage;
+            var tiers = group.Where(book => book.QueueTier.HasValue).Select(book => book.QueueTier!.Value).ToList();
+            merged.QueueTier = tiers.Count > 0 ? tiers.Min() : null;
+
+            var currentlyReadingElsewhere = books.Count(book => !removeIds.Contains(book.Id) && book.Id != keep.Id && book.IsCurrentlyReading && !book.Read);
+            if (merged.IsCurrentlyReading && currentlyReadingElsewhere >= MaxCurrentlyReading) return false;
+
+            books.RemoveAll(book => removeIds.Contains(book.Id));
+            books[books.FindIndex(book => book.Id == keep.Id)] = merged;
+            await WriteAsync("books.json", books);
+
+            history.RemoveAll(item => removeIds.Contains(item.BookId) || item.BookId == keep.Id);
+            history.AddRange(years.Select(year => new ReadOccurrence(keep.Id, year)));
+            await WriteAsync("read-history.json", history);
+
+            var queue = await ReadAsync<string>("reading-queue.json");
+            var queueIds = new HashSet<string>(StringComparer.Ordinal);
+            var updatedQueue = queue.Select(id => removeIds.Contains(id) ? keep.Id : id).Where(queueIds.Add).ToList();
+            await WriteAsync("reading-queue.json", updatedQueue);
+
+            var collections = await ReadAsync<BookCollection>("book-collections.json");
+            foreach (var collection in collections)
+            {
+                collection.BookIds = (collection.BookIds ?? []).Select(id => removeIds.Contains(id) ? keep.Id : id)
+                    .Distinct(StringComparer.Ordinal).ToList();
+            }
+            await WriteAsync("book-collections.json", collections);
+
+            var unmatched = await ReadAsync<string>("openlibrary-unmatched.json");
+            if (unmatched.RemoveAll(id => removeIds.Contains(id)) > 0 && !unmatched.Contains(keep.Id, StringComparer.Ordinal)) unmatched.Add(keep.Id);
+            await WriteAsync("openlibrary-unmatched.json", unmatched);
+
+            var feedback = await ReadAsync<SuggestionFeedback>("suggestion-feedback.json");
+            var mergedFeedback = feedback.Where(item => removeIds.Contains(item.BookId) || item.BookId == keep.Id).OrderByDescending(item => item.UpdatedAt).FirstOrDefault();
+            feedback.RemoveAll(item => removeIds.Contains(item.BookId) || item.BookId == keep.Id);
+            if (mergedFeedback is not null)
+                feedback.Add(mergedFeedback with { BookId = keep.Id, Title = merged.Title, Authors = merged.Authors, Genre = merged.Genre, Series = merged.Series });
+            await WriteAsync("suggestion-feedback.json", feedback);
+            return true;
+        }
         finally { _gate.Release(); }
     }
 
@@ -1107,7 +1288,7 @@ public sealed class LibraryStore(IWebHostEnvironment environment)
         return path;
     }
 
-    private static readonly string[] BackupFiles = ["books.json", "openlibrary-unmatched.json", "reading-queue.json", "wishlists.json", "read-history.json", "wishlist-books.json", "recommended-books.json", "suggestion-feedback.json", "series-books-scan.json", "reading-goals.json"];
+    private static readonly string[] BackupFiles = ["books.json", "openlibrary-unmatched.json", "reading-queue.json", "wishlists.json", "read-history.json", "wishlist-books.json", "recommended-books.json", "suggestion-feedback.json", "book-collections.json", "series-books-scan.json", "reading-goals.json"];
 
     public async Task<byte[]> CreateBackupAsync()
     {
