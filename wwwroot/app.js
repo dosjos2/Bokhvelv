@@ -1047,7 +1047,7 @@ function renderReadingQueue() {
   });
   if (ratingView) {
     const unrated = libraryBooks().filter(book => !book.read);
-    const unratedSorted = unrated.sort((a, b) => (b.rating ?? -1) - (a.rating ?? -1) || bookCollator.compare(a.title, b.title));
+    const unratedSorted = unrated.sort((a, b) => (b.popularityRating ?? -1) - (a.popularityRating ?? -1) || (b.popularityCount ?? 0) - (a.popularityCount ?? 0) || bookCollator.compare(a.title, b.title));
     unratedSorted.forEach((book, index) => {
       const item = document.createElement("li");
       item.className = "reading-queue-item";
@@ -1056,7 +1056,7 @@ function renderReadingQueue() {
       item.innerHTML = `<span class="reading-queue-position">${index + 1}</span>${book.coverUrl ? `<img class="reading-queue-cover" src="${escapeText(book.coverUrl)}" alt="">` : ""}<button class="reading-queue-book" type="button"><strong>${escapeText(book.title)}</strong><span>${escapeText(authorsOf(book).join(", ") || "Ukjent forfatter")}${tier !== undefined ? ` · ${escapeText(queueTierNames[tier] || "Lesekø")}` : ""}</span></button><span class="queue-book-rating"></span>`;
       item.querySelector(".reading-queue-book").addEventListener("click", () => openBook(book));
       const rating = item.querySelector(".queue-book-rating");
-      if (Number.isFinite(book.rating)) rating.append(createStarRating(book.rating));
+      if (Number.isFinite(book.popularityRating) && book.popularityRating > 0) rating.innerHTML = popularityChip(book, true);
       else { rating.className += " unrated"; rating.textContent = "Ikke ratet"; }
       list.append(item);
     });
