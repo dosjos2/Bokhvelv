@@ -27,6 +27,7 @@ public sealed class Book
     public bool PendingApproval { get; set; }
     public int? QueueTier { get; set; }
     public int? ReadYear { get; set; }
+    public List<int> ReadYears { get; set; } = [];
     public double? Rating { get; set; }
     public string? EbookPath { get; set; }
     public double? PopularityRating { get; set; }
@@ -51,3 +52,19 @@ public sealed class Wishlist
 
 public sealed record SendRequest(string Recipient, List<string> BookIds);
 public sealed record QueueEntry(string Id, int Tier);
+public sealed record ReadOccurrence(string BookId, int Year);
+public sealed record RecommendedBook(Book Book, string Series, bool SeriesVerified = false);
+public sealed class SeriesBookScanState
+{
+    public string Status { get; set; } = "idle";
+    public int Total { get; set; }
+    public int Processed { get; set; }
+    public int Found { get; set; }
+    public int Failed { get; set; }
+    public int DuplicatesSkipped { get; set; }
+    public int CollectionsSkipped { get; set; }
+    public string CurrentSeries { get; set; } = "";
+    public List<string> CompletedSeries { get; set; } = [];
+    public List<string> FailedSeries { get; set; } = [];
+}
+public sealed record ReadingGoal(int Year, int Books, int Pages);

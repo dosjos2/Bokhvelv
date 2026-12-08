@@ -1,20 +1,39 @@
 (() => {
-const GOAL_STORAGE_KEY = "bokhvelv.readingGoal";
+let readingGoals = {};
+let readingGoalsLoaded = false;
 const nf = (value, digits = 0) => Number(value).toLocaleString("no", { maximumFractionDigits: digits });
 const hasPages = (book) => Number.isFinite(book.pageCount) && book.pageCount > 0;
 const pagesOf = (book) => hasPages(book) ? book.pageCount : 0;
 
 function loadGoals() {
-  try {
-    const parsed = JSON.parse(localStorage.getItem(GOAL_STORAGE_KEY) || "{}");
-    return parsed && typeof parsed === "object" ? parsed : {};
-  } catch { return {}; }
+  return readingGoals;
 }
-function saveGoal(year, goal) {
-  const goals = loadGoals();
-  if (goal) goals[year] = goal; else delete goals[year];
-  try { localStorage.setItem(GOAL_STORAGE_KEY, JSON.stringify(goals)); }
-  catch (error) { reportError(error); }
+async function loadReadingGoals() {
+  if (readingGoalsLoaded) return;
+  const serverGoals = await api("/api/reading-goals");
+  readingGoals = Object.fromEntries(serverGoals.map(goal => [goal.year, { books: goal.books, pages: goal.pages }]));
+  if (!serverGoals.length) {
+    try {
+      const legacy = JSON.parse(localStorage.getItem("bokhvelv.readingGoal") || "{}");
+      for (const [year, goal] of Object.entries(legacy)) {
+        if (Number.isInteger(Number(year)) && goal?.books > 0) {
+          await api(`/api/reading-goals/${year}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ year: Number(year), books: goal.books, pages: goal.pages || 0 }) });
+          readingGoals[year] = goal;
+        }
+      }
+      if (Object.keys(readingGoals).length) localStorage.removeItem("bokhvelv.readingGoal");
+    } catch (error) { reportError(error); }
+  }
+  readingGoalsLoaded = true;
+}
+async function saveGoal(year, goal) {
+  if (goal) {
+    await api(`/api/reading-goals/${year}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ year, books: goal.books, pages: goal.pages || 0 }) });
+    readingGoals[year] = goal;
+  } else {
+    await api(`/api/reading-goals/${year}`, { method: "DELETE" });
+    delete readingGoals[year];
+  }
 }
 
 function insightsContainer(id, anchor, where) {
@@ -87,15 +106,16 @@ function openGoalDialog(year) {
   const close = () => { dialog.close(); dialog.remove(); };
   dialog.querySelectorAll("[data-close]").forEach(button => button.addEventListener("click", close));
   dialog.addEventListener("cancel", () => setTimeout(() => dialog.remove()));
-  dialog.querySelector("[data-remove]").addEventListener("click", () => { saveGoal(year, null); close(); renderInsights(); });
+  dialog.querySelector("[data-remove]").addEventListener("click", async () => {
+    try { await saveGoal(year, null); close(); renderInsights(); }
+    catch (error) { reportError(error); }
+  });
   dialog.querySelector("form").addEventListener("submit", event => {
     event.preventDefault();
     const books = Math.floor(Number(dialog.querySelector("#goalBooks").value));
     const pages = Math.floor(Number(dialog.querySelector("#goalPages").value)) || 0;
     if (!(books > 0)) { toast("Oppgi et gyldig antall bøker."); return; }
-    saveGoal(year, { books, pages: Math.max(0, pages) });
-    close();
-    renderInsights();
+    saveGoal(year, { books, pages: Math.max(0, pages) }).then(() => { close(); renderInsights(); }).catch(reportError);
   });
   document.body.append(dialog);
   dialog.showModal();
@@ -200,7 +220,7 @@ function renderInsights() {
   const summary = byId("statisticsSummary");
   if (!summary) return;
   const activeBooks = libraryBooks();
-  const readBooks = activeBooks.filter(book => book.read);
+  const readBooks = readInstancesOf(activeBooks);
   const goalContainer = insightsContainer("insightsGoal", summary, "before");
   goalContainer.replaceChildren();
   renderGoalCard(goalContainer, readBooks);
@@ -236,7 +256,7 @@ function wrappedYearsOf(readBooks) {
 
 function wrappedSlides(year) {
   const activeBooks = libraryBooks();
-  const readBooks = activeBooks.filter(book => book.read);
+  const readBooks = readInstancesOf(activeBooks);
   const yearBooks = readBooks.filter(book => book.readYear === year);
   const pages = yearBooks.reduce((sum, book) => sum + pagesOf(book), 0);
   const authorTop = topBy(yearBooks, authorsOf, () => 1).sort((a, b) => b.count - a.count || bookCollator.compare(a.label, b.label))[0];
@@ -383,7 +403,7 @@ function roundedRect(ctx, x, y, w, h, r) {
 }
 
 async function renderWrappedImage(year) {
-  const readBooks = libraryBooks().filter(book => book.read);
+  const readBooks = readInstancesOf(libraryBooks());
   const yearBooks = readBooks.filter(book => book.readYear === year);
   const pages = yearBooks.reduce((sum, book) => sum + pagesOf(book), 0);
   const rank = (items) => items.sort((a, b) => b.count - a.count || bookCollator.compare(a.label, b.label))[0];
@@ -502,4 +522,5 @@ async function downloadWrappedImage(year, button) {
 }
 
 window.renderInsights = renderInsights;
+window.loadReadingGoals = loadReadingGoals;
 })();

@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/base.css?v=20261104-pop2">
-  <link rel="stylesheet" href="/styles.css?v=20261111-progress2">
+  <link rel="stylesheet" href="/styles.css?v=20261126-duplicate4">
   <link rel="stylesheet" href="insights.css?v=3">
   <link rel="stylesheet" href="loans-dupes.css">
   <link rel="stylesheet" href="suggestion.css?v=11">  <link rel="stylesheet" href="series.css?v=2">
@@ -32,7 +32,7 @@
     <button class="nav-link" data-view="groups"><span>▦</span> Forfattere &amp; serier</button>
     <button class="nav-link" data-view="statistics"><span>▥</span> Statistikk</button>
     <button class="nav-link" data-view="openlibraryReview"><span>↻</span> Usynkroniserte <i id="openLibraryUnmatchedCount">0</i></button>
-    <button class="nav-link" data-view="wishlist"><span>♡</span> Lister</button>
+    <button class="nav-link" data-view="wishlist"><span>♡</span> Ønskeliste</button>
     <div class="side-spacer"></div>
     <button class="nav-link" id="importOpen" type="button" title="Importer bøker"><span>⇧</span> Importer bøker</button>
     <button class="nav-link" id="authButton" type="button"><span>⎆</span> <b>Logg inn med Google</b></button>
@@ -110,6 +110,10 @@
     </section>
     <section id="readingQueueView" class="hidden">
       <div class="section-title"><div><h2>Lesekø</h2><p>Dra bøkene for å velge hva du vil lese først. Bruk pilene eller «Flytt til…» for å flytte bøker mellom de ti tierne. Du kan også dra en bok over en tier-fane. Tierne har ingen øvre grense.</p></div><button class="quiet-button" id="autoSortQueueButton" title="Sorter lesekøen etter serier og smak">✦ <span>Sorter automatisk</span></button></div>
+      <div class="group-switch review-switch" role="group" aria-label="Visning av leselisten">
+        <button type="button" class="active" data-queue-view="tiers" aria-pressed="true">Etter prioritet</button>
+        <button type="button" data-queue-view="rating" aria-pressed="false">Etter rating</button>
+      </div>
       <div class="group-switch review-switch queue-tier-tabs" id="queueTierTabs" role="tablist" aria-label="Lesekø-tiers"></div>
       <ol id="readingQueueList" class="reading-queue-list"></ol>
       <p id="readingQueueEmpty" class="statistics-empty hidden">Ingen uleste bøker i lesekøen.</p>
@@ -150,9 +154,11 @@
       <p class="statistics-footnote">Sidetall summeres bare for bøker med registrert sidetall. Årsstatistikken viser leste bøker med registrert leseår. Sider per dag beregnes fra fullførte bøker i år, fordelt på alle kalenderdager fra 1. januar til og med i dag. Medianen bruker bare bøker lest i år med kjent, positivt sidetall.</p>
     </section>
     <section id="wishlistView" class="hidden">
-      <div class="section-title"><div><h2>Lister</h2><p>Hold styr på bøker du vil lese, låne eller gi bort.</p></div><button class="primary-button" id="addWishlist">＋ Ny liste</button></div>
-      <div id="wishlistList" class="wishlist-list"></div>
-      <div id="wishlistEmpty" class="empty-state"><span>♡</span><h3>Drømmer du om en bok?</h3><p>Opprett en liste så har du bøkene dine samlet.</p><button class="primary-button" id="wishlistEmptyAdd">＋ Lag en liste</button></div>
+      <div class="section-title"><div><h2>Ønskeliste</h2><p>Bøker du ønsker deg, med full bokinformasjon.</p></div><button class="primary-button" id="addWishlistBook">＋ Legg til bok</button></div>
+      <div id="wishlistBooks" class="book-grid"></div>
+      <p id="wishlistBooksEmpty" class="statistics-empty">Ønskelisten er tom.</p>
+      <div class="section-title"><div><h2>Flere bøker i seriene dine</h2><p>Forslag fra metadataoppslag. Legg dem til i ønskelisten når du vil.</p><p id="seriesBooksProgress" class="statistics-empty" role="status"></p></div><button class="quiet-button" id="findSeriesBooks">Hent bøker i serien</button></div>
+      <div id="recommendedBooks" class="book-grid"></div>
     </section>
     <section id="openlibraryReviewView" class="hidden">
       <div class="section-title"><div><h2>Usynkroniserte bøker</h2><p>Se bøker som mangler metadata eller registrert sidetall.</p></div>      <button class="quiet-button" id="syncOpenLibraryButton" title="Oppdater metadata fra Open Library">↻ <span>Synk Open Library</span></button><button class="quiet-button" id="fetchMissingCoversButton" title="Prøv å hente coverbilde for bøker som ikke har noe">▣ <span>Hent manglende covere</span></button><button class="quiet-button" id="fetchSeriesNumbersButton" title="Finn bindnummer for bøker i serier som mangler nummer, og legg det til i tittelen som (N)">№ <span>Hent bindnummer</span></button><button class="quiet-button" id="fetchSeriesButton" title="Finn serier for bøker uten serie via Wikidata og Open Library">☰ <span>Hent serier</span></button><button class="quiet-button" id="fetchPopularityButton" title="Hent snittvurdering fra Open Library og Google Books">★ <span>Hent populæritet</span></button></div>
@@ -226,7 +232,7 @@
         <label class="field">Utlånt dato<input id="bookLoanedDate" type="date"></label>
         <label class="field">Returneres innen<input id="bookLoanDueDate" type="date"></label>
       </div>
-      <div class="dialog-actions"><button type="button" class="quiet-button danger-button hidden" id="deleteBook">Slett bok</button><span></span><button type="button" class="quiet-button" data-close>Avbryt</button><button class="primary-button" type="submit">Lagre bok</button></div>
+      <div class="dialog-actions"><button type="button" class="quiet-button hidden" id="readAgain">Les på nytt</button><button type="button" class="quiet-button danger-button hidden" id="deleteBook">Slett bok</button><span></span><button type="button" class="quiet-button" data-close>Avbryt</button><button class="primary-button" type="submit">Lagre bok</button></div>
     </form>
   </dialog>
 
@@ -258,16 +264,6 @@
     <div class="dialog-actions"><span></span><button class="quiet-button" data-close>Ferdig</button></div>
   </dialog>
 
-  <dialog id="wishlistDialog" class="dialog">
-    <form id="wishlistForm" method="dialog">
-      <div class="dialog-head"><div><div class="eyebrow">ØNSKELISTE</div><h2>Legg til et ønske</h2></div><button type="button" class="close-button" data-close>×</button></div>
-      <label class="field">Navn på liste<input id="wishlistTitle" value="Bøker jeg vil lese" required></label>
-      <label class="field">Boktittel<input id="wishBookTitle" placeholder="Hvilken bok ønsker du deg?"></label>
-      <label class="field">Forfatter<input id="wishAuthor"></label>
-      <label class="field">Notat<input id="wishNote" placeholder="Hvorfor vil du lese den?"></label>
-      <div class="dialog-actions"><span></span><button class="quiet-button" type="button" data-close>Avbryt</button><button class="primary-button">Lagre ønske</button></div>
-    </form>
-  </dialog>
 
   <dialog id="sendDialog" class="dialog">
     <form id="sendForm" method="dialog">
@@ -287,10 +283,10 @@
     <div class="dialog-actions"><span></span><button class="quiet-button" id="manualLookup" type="button">Søk etter ISBN</button></div>
   </dialog>
   <div id="toast" class="toast" role="status"></div>
-  <script src="/app.js?v=20261111-progress2"></script>
+  <script src="/app.js?v=20261126-duplicate4"></script>
   <script defer src="loans-dupes.js?v=4"></script>
   <script defer src="series.js?v=4"></script>
-  <script defer src="insights.js?v=20261103-d"></script>
+  <script defer src="insights.js?v=20261126-goals"></script>
   <script>if ("serviceWorker" in navigator) window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));</script>
 </body>
 </html>

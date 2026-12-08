@@ -11,6 +11,7 @@ using Bokhvelv;
 using ModelContextProtocol.Server;
 
 const long MaxEpubUploadBytes = 250L * 1024 * 1024;
+var seriesBookScanGate = new SemaphoreSlim(1, 1);
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddSingleton<LibraryStore>();
 builder.Services.AddHttpClient<GoodreadsService>();
@@ -630,6 +631,168 @@ app.MapPost("/api/books/{id}/not-interesting", async (string id, LibraryStore st
 
 app.MapDelete("/api/books/{id}", async (string id, LibraryStore store) =>
     await store.DeleteBookAsync(id) ? Results.NoContent() : Results.NotFound());
+
+app.MapPost("/api/books/{id}/read-again", async (string id, int? year, LibraryStore store) =>
+    await store.MarkReadAgainAsync(id, year ?? DateTime.Now.Year) ? Results.NoContent() : Results.NotFound());
+
+app.MapGet("/api/wishlist-books", async (LibraryStore store) => Results.Ok(await store.GetWishlistBooksAsync()));
+app.MapPost("/api/wishlist-books", async (Book book, LibraryStore store, BookCoverCache covers) =>
+{
+    if (string.IsNullOrWhiteSpace(book.Title)) return Results.BadRequest(new { error = "Tittel må fylles ut." });
+    book.CoverUrl = await covers.CacheAsync(book.CoverUrl) ?? book.CoverUrl;
+    await store.AddWishlistBookAsync(book);
+    return Results.Ok(book);
+});
+app.MapPut("/api/wishlist-books/{id}", async (string id, Book book, LibraryStore store, BookCoverCache covers) =>
+{
+    if (string.IsNullOrWhiteSpace(book.Title)) return Results.BadRequest(new { error = "Tittel må fylles ut." });
+    book.CoverUrl = await covers.CacheAsync(book.CoverUrl) ?? book.CoverUrl;
+    return await store.UpdateWishlistBookAsync(id, book) ? Results.NoContent() : Results.NotFound();
+});
+app.MapPost("/api/wishlist-books/{id}/transfer", async (string id, LibraryStore store) =>
+    await store.TransferWishlistBookAsync(id) ? Results.NoContent() : Results.NotFound());
+app.MapDelete("/api/wishlist-books/{id}", async (string id, LibraryStore store) =>
+    await store.DeleteWishlistBookAsync(id) ? Results.NoContent() : Results.NotFound());
+app.MapGet("/api/recommended-books", async (LibraryStore store) =>
+{
+    var known = await store.GetBooksAsync();
+    known.AddRange(await store.GetWishlistBooksAsync());
+    var saved = await store.GetRecommendedBooksAsync();
+    var clean = new List<RecommendedBook>();
+    foreach (var item in saved)
+    {
+        if (!item.SeriesVerified || !SeriesNameMatches(item.Series, item.Book.Series)
+            || IsCollectionOrBoxSet(item.Book.Title) || known.Any(book => LibraryStore.IsDuplicateBook(book, item.Book))) continue;
+        known.Add(item.Book);
+        clean.Add(item);
+    }
+    if (clean.Count != saved.Count)
+    {
+        await store.SaveRecommendedBooksAsync(clean);
+        var state = await store.GetSeriesBookScanStateAsync();
+        state.Status = "interrupted";
+        state.CompletedSeries.Clear();
+        state.FailedSeries.Clear();
+        state.Total = (await store.GetLibraryBooksAsync()).Where(book => !string.IsNullOrWhiteSpace(book.Series))
+            .Select(book => book.Series.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+        state.Processed = 0; state.Failed = 0; state.Found = clean.Count; state.CurrentSeries = "";
+        await store.SaveSeriesBookScanStateAsync(state);
+    }
+    return Results.Ok(clean);
+});
+app.MapDelete("/api/recommended-books/{id}", async (string id, LibraryStore store) =>
+    await store.DeleteRecommendedBookAsync(id) ? Results.NoContent() : Results.NotFound());
+app.MapGet("/api/series-books-scan", async (LibraryStore store) => Results.Ok(await store.GetSeriesBookScanStateAsync()));
+app.MapGet("/api/reading-goals", async (LibraryStore store) => Results.Ok(await store.GetReadingGoalsAsync()));
+app.MapPut("/api/reading-goals/{year:int}", async (int year, ReadingGoal goal, LibraryStore store) =>
+{
+    if (year < 2000 || year > 2100 || goal.Books is < 1 or > 1000 || goal.Pages is < 0 or > 1_000_000)
+        return Results.BadRequest(new { error = "Lesemålet har ugyldige verdier." });
+    await store.SaveReadingGoalAsync(goal with { Year = year });
+    return Results.NoContent();
+});
+app.MapDelete("/api/reading-goals/{year:int}", async (int year, LibraryStore store) =>
+    await store.DeleteReadingGoalAsync(year) ? Results.NoContent() : Results.NotFound());
+app.MapPost("/api/books/fetch-series-books", async (LibraryStore store, BookMetadataService metadata, ILogger<Program> logger, CancellationToken cancellationToken) =>
+{
+    if (!await seriesBookScanGate.WaitAsync(0))
+        return Results.Conflict(new { error = "Søk etter serie bøker pågår allerede. Fremdriften lagres automatisk." });
+    try
+    {
+        var books = await store.GetLibraryBooksAsync();
+        var seeds = books.Where(b => !string.IsNullOrWhiteSpace(b.Series)).GroupBy(b => b.Series.Trim(), StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList();
+        var state = await store.GetSeriesBookScanStateAsync();
+        var resumed = state.Status is "running" or "interrupted";
+        if (!resumed)
+        {
+            state = new SeriesBookScanState { Status = "running", Total = seeds.Count };
+            await store.SaveRecommendedBooksAsync([]);
+        }
+        state.Status = "running";
+        state.Total = seeds.Count;
+        state.FailedSeries.Clear();
+        var knownBooks = await store.GetBooksAsync();
+        foreach (var wished in await store.GetWishlistBooksAsync())
+            knownBooks.Add(wished);
+        var recommendations = new List<RecommendedBook>();
+        foreach (var suggestion in await store.GetRecommendedBooksAsync())
+        {
+            if (IsCollectionOrBoxSet(suggestion.Book.Title)) { state.CollectionsSkipped++; continue; }
+            if (knownBooks.Any(book => LibraryStore.IsDuplicateBook(book, suggestion.Book))) { state.DuplicatesSkipped++; continue; }
+            recommendations.Add(suggestion);
+            knownBooks.Add(suggestion.Book);
+        }
+        await store.SaveRecommendedBooksAsync(recommendations);
+        await store.SaveSeriesBookScanStateAsync(state);
+        try
+        {
+            foreach (var seed in seeds.Where(b => !state.CompletedSeries.Contains(b.Series, StringComparer.OrdinalIgnoreCase)))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                state.CurrentSeries = seed.Series;
+                await store.SaveSeriesBookScanStateAsync(state);
+                try
+                {
+                    var results = await metadata.SearchOpenLibraryOnlyAsync(seed.Series);
+                    foreach (var candidate in results.Where(b => !string.IsNullOrWhiteSpace(b.Title)
+                        && SeriesNameMatches(b.Series, seed.Series)))
+                    {
+                        if (IsCollectionOrBoxSet(candidate.Title)) { state.CollectionsSkipped++; continue; }
+                        candidate.Series = seed.Series;
+                        if (knownBooks.Any(book => LibraryStore.IsDuplicateBook(book, candidate))) { state.DuplicatesSkipped++; continue; }
+                        candidate.Id = Guid.NewGuid().ToString("N");
+                        recommendations.Add(new RecommendedBook(candidate, seed.Series, SeriesVerified: true));
+                        knownBooks.Add(candidate);
+                    }
+                    state.CompletedSeries.Add(seed.Series);
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+                {
+                    logger.LogWarning(exception, "Serieoppslag feilet for {Series}; fortsetter med neste serie.", seed.Series);
+                    state.FailedSeries.Add(seed.Series);
+                }
+                state.Processed = state.CompletedSeries.Count + state.FailedSeries.Count;
+                state.Found = recommendations.Count;
+                state.Failed = state.FailedSeries.Count;
+                await store.SaveRecommendedBooksAsync(recommendations);
+                await store.SaveSeriesBookScanStateAsync(state);
+                await Task.Delay(TimeSpan.FromMilliseconds(350), cancellationToken);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            state.Status = "interrupted";
+            state.CurrentSeries = "";
+            await store.SaveSeriesBookScanStateAsync(state);
+            throw;
+        }
+        state.Status = state.FailedSeries.Count > 0 ? "interrupted" : "complete";
+        state.CurrentSeries = "";
+        state.Processed = state.CompletedSeries.Count + state.FailedSeries.Count;
+        state.Found = recommendations.Count;
+        state.Failed = state.FailedSeries.Count;
+        await store.SaveSeriesBookScanStateAsync(state);
+        return Results.Ok(new { count = recommendations.Count, state, resumed });
+    }
+    finally { seriesBookScanGate.Release(); }
+});
+
+static bool IsCollectionOrBoxSet(string? title) =>
+    System.Text.RegularExpressions.Regex.IsMatch(title ?? "", @"\b(box\s*sets?|boxed\s*sets?|boxsets?|omnibus|antholog(?:y|ies)|collections?|collected\s+(?:works|stories|editions?)|complete\s+(?:series|collections?|works)|bundles?|compilations?|\d+\s*[- ]?book\s+sets?)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+static bool SeriesNameMatches(string? left, string? right)
+{
+    static string Normalize(string? value)
+    {
+        var decomposed = (value ?? "").Normalize(System.Text.NormalizationForm.FormD)
+            .Where(character => System.Globalization.CharUnicodeInfo.GetUnicodeCategory(character) != System.Globalization.UnicodeCategory.NonSpacingMark);
+        var normalized = string.Join(' ', new string(decomposed.Select(character => char.IsLetterOrDigit(character) ? char.ToLowerInvariant(character) : ' ').ToArray())
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        return System.Text.RegularExpressions.Regex.Replace(normalized, @"^(the|a|an|en|et|ei|den|det|de)\s+", "");
+    }
+    var first = Normalize(left); var second = Normalize(right);
+    return first.Length > 0 && first == second;
+}
 
 app.MapGet("/api/lookup", async (string query, BookMetadataService metadata, IConfiguration configuration, string? source) =>
 {

@@ -1,7 +1,11 @@
 const $ = (selector) => document.querySelector(selector);
 const byId = (id) => document.getElementById(id);
 let books = [];
-let wishes = [];
+let wishlistBooks = [];
+let recommendedBooks = [];
+let seriesBooksScan = { status: "idle" };
+let seriesBooksScanActive = false;
+let wishlistBookMode = false;
 let openLibraryUnmatchedBooks = [];
 let pendingApprovalBooks = [];
 let readingQueue = [];
@@ -17,6 +21,8 @@ let reviewViewKind = "unmatched";
 const bookCollator = new Intl.Collator("no", { sensitivity: "base", numeric: true });
 const groupKey = (value) => String(value ?? "").trim().normalize("NFKC").toLocaleLowerCase("no");
 const authorsOf = (book) => Array.isArray(book.authors) ? book.authors : [];
+const readYearsOf = book => Array.isArray(book.readYears) && book.readYears.length ? book.readYears : (book.read && Number.isInteger(book.readYear) ? [book.readYear] : []);
+const readInstancesOf = list => list.flatMap(book => readYearsOf(book).map(year => ({ ...book, readYear: year })));
 const libraryBooks = () => books.filter(book => !book.notInteresting && !book.pendingApproval);
 const genresOf = (book) => {
   const genres = new Map();
@@ -88,13 +94,17 @@ function hideTitleVolume(book) {
   return book;
 }
 async function refresh() {
+  if (typeof loadReadingGoals === "function") await loadReadingGoals();
   books = (await api("/api/books")).books.map(hideTitleVolume);
   pendingApprovalBooks = await api("/api/books/pending-approval");
   selected.forEach(id => {
     if (!books.some(book => book.id === id && book.ebookPath && !book.notInteresting && !book.pendingApproval))
       selected.delete(id);
   });
-  wishes = await api("/api/wishlists");
+  wishlistBooks = await api("/api/wishlist-books");
+  recommendedBooks = await api("/api/recommended-books");
+  seriesBooksScan = await api("/api/series-books-scan");
+  renderSeriesBooksProgress();
   openLibraryUnmatchedBooks = await api("/api/books/openlibrary-unmatched");
   readingQueue = (await api("/api/reading-queue")).filter(book => !book.notInteresting && !book.pendingApproval);
   missingCoverIds = new Set(await api("/api/books/missing-covers"));
@@ -102,7 +112,7 @@ async function refresh() {
   renderCurrentlyReading();
   renderNotInterestingBooks();
   renderApprovalBooks();
-  renderWishlist();
+  renderWishlistBooks();
   renderOpenLibraryUnmatched();
   renderReadingQueue();
   renderNextBookSuggestion();
@@ -363,54 +373,50 @@ function updateSelection() {
   byId("selectionBar").classList.toggle("hidden", selected.size === 0);
   byId("selectedCount").textContent = `${selected.size} valgt`;
 }
-function renderWishlist() {
-  const list = byId("wishlistList");
-  list.replaceChildren();
-  byId("wishlistEmpty").style.display = wishes.length ? "none" : "block";
-  const groups = new Map();
-  wishes.forEach(wish => {
-    if (!groups.has(wish.title)) groups.set(wish.title, []);
-    groups.get(wish.title).push(wish);
-  });
-  for (const [title, items] of groups) {
-    const card = document.createElement("article");
-    card.className = "wish-card";
-    const entries = items.map(item => `<div class="wish-entry"><p><b>${escapeText(item.bookTitle || "Ønske")}</b>${item.author ? ` — ${escapeText(item.author)}` : ""}${item.note ? `<br><span>${escapeText(item.note)}</span>` : ""}</p><button class="text-button" data-delete-wish="${escapeText(item.id)}" aria-label="Slett ønske">×</button></div>`).join("");
-    card.innerHTML = `<div class="wish-card-heading"><h3>${escapeText(title)}</h3><button type="button" class="text-button delete-wishlist-list" aria-label="Slett listen ${escapeText(title)}" title="Slett hele listen">Slett liste</button></div>${entries}<form class="wish-add-form"><input name="bookTitle" type="text" maxlength="300" placeholder="Skriv inn et ønske og trykk Enter" aria-label="Legg til bok i ${escapeText(title)}" required><button type="submit" aria-label="Legg til ønske">+</button></form>`;
-    card.querySelectorAll("[data-delete-wish]").forEach(button => button.addEventListener("click", async () => {
-      try { await api(`/api/wishlists/${encodeURIComponent(button.dataset.deleteWish)}`, { method: "DELETE" }); await refresh(); toast("Ønsket er slettet."); }
-      catch (error) { reportError(error); }
-    }));
-    card.querySelector(".delete-wishlist-list").addEventListener("click", async () => {
-      if (!confirm(`Slette listen «${title}» og alle ønskene i den?`)) return;
-      try {
-        await api(`/api/wishlists/list?title=${encodeURIComponent(title)}`, { method: "DELETE" });
-        await refresh();
-        toast("Listen er slettet.");
-      } catch (error) { reportError(error); }
+function renderWishlistBooks(recommendedOnly = false) {
+  const renderCards = (container, items, recommended = false) => {
+    container.replaceChildren();
+    items.forEach(entry => {
+      const book = recommended ? entry.book : entry;
+      const card = document.createElement("article"); card.className = "book-card";
+      const cover = book.coverUrl ? `<img src="${escapeText(book.coverUrl)}" alt="" onerror="this.remove()">` : `<span class="cover-placeholder">${escapeText(book.title)}</span>`;
+      card.innerHTML = `<div class="cover">${cover}</div><button type="button" class="quiet-button wishlist-remove" data-remove aria-label="${recommended ? "Fjern forslag" : "Slett fra ønskelisten"}" title="${recommended ? "Fjern forslag" : "Slett fra ønskelisten"}">×</button><div class="book-info"><div class="book-title">${escapeText(book.title)}</div><div class="book-author">${escapeText(authorsOf(book).join(", ") || "Ukjent forfatter")}</div><div class="book-meta">${escapeText(book.series || (recommended ? entry.series : "Ønsket bok"))} · ${escapeText(book.pageCount ? `${book.pageCount} sider` : "Sidetall mangler")}</div><button type="button" class="quiet-button" data-primary>${recommended ? "Legg til i ønskelisten" : "Jeg har skaffet den · Flytt til biblioteket"}</button><button type="button" class="text-button" data-edit>Rediger bok</button></div>`;
+      card.querySelector("[data-remove]").addEventListener("click", async event => {
+        event.stopPropagation(); const button = event.currentTarget; button.disabled = true;
+        try { await api(`${recommended ? "/api/recommended-books" : "/api/wishlist-books"}/${encodeURIComponent(book.id)}`, { method: "DELETE" }); await refresh(); toast(recommended ? "Forslaget er fjernet." : "Boken er slettet fra ønskelisten."); }
+        catch (error) { button.disabled = false; reportError(error); }
+      });
+      card.querySelector("[data-edit]").addEventListener("click", () => {
+        openBook(book); wishlistBookMode = true; byId("deleteBook").classList.add("hidden");
+        byId("bookDialogTitle").textContent = "Rediger ønsket bok";
+      });
+      card.querySelector("[data-primary]").addEventListener("click", async event => {
+        const button = event.currentTarget; button.disabled = true;
+        try {
+          if (recommended) await api("/api/wishlist-books", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(book) });
+          else await api(`/api/wishlist-books/${encodeURIComponent(book.id)}/transfer`, { method: "POST" });
+          await refresh(); toast(recommended ? "Boken er lagt til i ønskelisten." : "Boken er flyttet til biblioteket.");
+        } catch (error) { button.disabled = false; reportError(error); }
+      }); container.append(card);
     });
-    card.querySelector(".wish-add-form").addEventListener("submit", async event => {
-      event.preventDefault();
-      const form = event.currentTarget;
-      const input = form.elements.bookTitle;
-      const bookTitle = input.value.trim();
-      if (!bookTitle) return;
-      const submit = form.querySelector('button[type="submit"]');
-      submit.disabled = true;
-      try {
-        await api("/api/wishlists", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ title, bookTitle })
-        });
-        await refresh();
-      } catch (error) {
-        submit.disabled = false;
-        reportError(error);
-      }
-    });
-    list.append(card);
-  }
+  };
+  if (!recommendedOnly) renderCards(byId("wishlistBooks"), wishlistBooks);
+  renderCards(byId("recommendedBooks"), recommendedBooks, true);
+  if (!recommendedOnly) byId("wishlistBooksEmpty").classList.toggle("hidden", wishlistBooks.length > 0);
+}
+function renderSeriesBooksProgress() {
+  const status = byId("seriesBooksProgress");
+  if (!status) return;
+  const scan = seriesBooksScan;
+  if (seriesBooksScanActive) {
+    status.textContent = `Søkt i ${scan.processed || 0} av ${scan.total || 0} serier${scan.currentSeries ? ` · undersøker ${scan.currentSeries}` : ""} · ${scan.found || 0} forslag funnet · hoppet over ${scan.duplicatesSkipped || 0} duplikater og ${scan.collectionsSkipped || 0} samlinger.`;
+  } else if (scan.status === "running" || scan.status === "interrupted") {
+    status.textContent = `Søket ble avbrutt etter ${scan.processed || 0} av ${scan.total || 0} serier. Fremdriften er lagret; trykk «Fortsett søket».`;
+  } else if (scan.status === "complete") {
+    status.textContent = `Ferdig: undersøkt ${scan.total} serier, fant ${scan.found} forslag. Hoppet over ${scan.duplicatesSkipped || 0} duplikater og ${scan.collectionsSkipped || 0} samlinger.`;
+  } else status.textContent = "";
+  const button = byId("findSeriesBooks");
+  if (button) button.textContent = seriesBooksScanActive ? "Søk pågår …" : scan.status === "running" || scan.status === "interrupted" ? "Fortsett søket" : scan.status === "complete" ? "Søk på nytt" : "Hent bøker i serien";
 }
 function yearlyPageStatistics(readBooks, today = new Date()) {
   const year = today.getFullYear();
@@ -475,15 +481,20 @@ function rememberSuggestion(id) {
 }
 function scoreNextBookCandidates() {
   const library = libraryBooks();
-  const readBooks = library.filter(book => book.read);
+  const readBooks = readInstancesOf(library);
   const candidates = library.filter(book => !book.read && !book.isCurrentlyReading);
-  const weightOf = book => book.rating > 0 ? 0.3 + book.rating / 5 * 1.4 : 1;
+  const isHarryPotter = book => /harry\s+potter|wizarding\s+world|hogwarts/i.test([book.title, book.series, ...authorsOf(book)].join(" "));
+  const weightOf = book => (book.rating > 0 ? 0.3 + book.rating / 5 * 1.4 : 1) * (isHarryPotter(book) ? 0.35 : 1);
   const authorWeight = new Map(), authorBest = new Map(), genreWeight = new Map(), seriesWeight = new Map(), seriesBest = new Map(), recentGenres = new Map(), authorCount = new Map();
   const yearAgo = new Date().getFullYear() - 1;
   const bump = (map, key, value) => map.set(key, (map.get(key) ?? 0) + value);
   const keepBest = (map, key, book) => { if (!map.has(key) || weightOf(book) > weightOf(map.get(key))) map.set(key, book); };
-  readBooks.forEach(book => {
-    const weight = weightOf(book);
+  const tasteSamples = [
+    ...readBooks.map(book => ({ book, placementWeight: 1 })),
+    ...readingQueue.map(book => ({ book, placementWeight: 1.25 - (book.queueTier ?? 0) * 0.1 }))
+  ];
+  tasteSamples.forEach(({ book, placementWeight }) => {
+    const weight = weightOf(book) * placementWeight;
     authorsOf(book).map(groupKey).filter(Boolean).forEach(author => { bump(authorWeight, author, weight); keepBest(authorBest, author, book); });
     genresOf(book).map(groupKey).filter(Boolean).forEach(genre => {
       bump(genreWeight, genre, weight);
@@ -532,6 +543,8 @@ function scoreNextBookCandidates() {
       score += (book.popularityRating - 3.5) * 1.2 + Math.log10(1 + (book.popularityCount ?? 0)) * 0.4;
       if (book.popularityRating >= 4) reasons.push(`Populær: ${book.popularityRating.toLocaleString("no", { maximumFractionDigits: 1 })} ★${book.popularityCount ? ` fra ${book.popularityCount.toLocaleString("no")} vurderinger` : ""}`);
     }
+    // Keep familiar series useful, while letting other strong matches compete.
+    if (isHarryPotter(book)) score *= 0.65;
     return { book, score, reasons, newAuthor: authorValue === 0 };
   });
 }
@@ -569,8 +582,8 @@ function pickNextBook(excludeId = null) {
   let pool = scored.filter(item => item.book.id !== excludeId && !recent.has(item.book.id));
   if (pool.length < 3) pool = scored.filter(item => item.book.id !== excludeId);
   if (!pool.length) pool = scored;
-  const top = pool.slice(0, surprise ? 40 : 8);
-  const weights = top.map(item => Math.exp((item.score - top[0].score) / (surprise ? 8 : 1.5)));
+  const top = pool.slice(0, surprise ? 40 : 20);
+  const weights = top.map(item => Math.exp((item.score - top[0].score) / (surprise ? 8 : 3.5)));
   let roll = Math.random() * weights.reduce((sum, weight) => sum + weight, 0);
   const index = weights.findIndex(weight => (roll -= weight) <= 0);
   const chosen = top[index < 0 ? 0 : index];
@@ -621,7 +634,7 @@ async function updateReadingStatus(book, changes, button) {
 function renderStatistics() {
   const activeBooks = libraryBooks();
   const total = activeBooks.length;
-  const readBooks = activeBooks.filter(book => book.read);
+  const readBooks = readInstancesOf(activeBooks);
   const currentYear = new Date().getFullYear();
   const booksReadThisYear = readBooks.filter(book => book.readYear === currentYear);
   const yearlyPages = yearlyPageStatistics(readBooks);
@@ -772,8 +785,7 @@ function showStatisticBooks(type, entry) {
 }
 function renderReadYearBooks(readBooks) {
   const panel = byId("readYearBooksPanel");
-  const yearBooks = readBooks
-    .filter(book => book.readYear === selectedReadYear)
+  const yearBooks = readBooks.filter(book => book.readYear === selectedReadYear)
     .sort((a, b) => bookCollator.compare(a.title, b.title));
   if (selectedReadYear === null || !yearBooks.length) {
     panel.classList.add("hidden");
@@ -975,6 +987,7 @@ function setReviewKind(kind) {
 }
 const queueTierNames = ["Neste bok", "Sterk kandidat", "Et godt valg", "Anbefales", "Verdt et forsøk", "Kanskje senere", "Når tiden er inne", "På sikt", "Langtidsplan", "Bakhylla"];
 let readingQueueTier = 0;
+let readingQueueView = "tiers";
 function queueTierBooks(tier) {
   return readingQueue.filter(book => (book.queueTier ?? 0) === tier);
 }
@@ -1021,8 +1034,34 @@ function renderQueueTierTabs() {
 function renderReadingQueue() {
   const list = byId("readingQueueList");
   list.replaceChildren();
-  byId("readingQueueEmpty").classList.toggle("hidden", readingQueue.length > 0);
+  byId("readingQueueEmpty").textContent = readingQueueView === "rating" ? "Ingen uleste bøker i biblioteket." : "Ingen uleste bøker i lesekøen.";
+  byId("readingQueueEmpty").classList.toggle("hidden", readingQueueView === "rating" ? !libraryBooks().some(book => !book.read) : readingQueue.length > 0);
   renderQueueTierTabs();
+  const ratingView = readingQueueView === "rating";
+  byId("queueTierTabs").classList.toggle("hidden", ratingView);
+  byId("autoSortQueueButton").classList.toggle("hidden", ratingView);
+  document.querySelectorAll("[data-queue-view]").forEach(button => {
+    const active = button.dataset.queueView === readingQueueView;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-pressed", String(active));
+  });
+  if (ratingView) {
+    const unrated = libraryBooks().filter(book => !book.read);
+    const unratedSorted = unrated.sort((a, b) => (b.rating ?? -1) - (a.rating ?? -1) || bookCollator.compare(a.title, b.title));
+    unratedSorted.forEach((book, index) => {
+      const item = document.createElement("li");
+      item.className = "reading-queue-item";
+      item.dataset.bookId = book.id;
+      const tier = readingQueue.find(entry => entry.id === book.id)?.queueTier;
+      item.innerHTML = `<span class="reading-queue-position">${index + 1}</span>${book.coverUrl ? `<img class="reading-queue-cover" src="${escapeText(book.coverUrl)}" alt="">` : ""}<button class="reading-queue-book" type="button"><strong>${escapeText(book.title)}</strong><span>${escapeText(authorsOf(book).join(", ") || "Ukjent forfatter")}${tier !== undefined ? ` · ${escapeText(queueTierNames[tier] || "Lesekø")}` : ""}</span></button><span class="queue-book-rating"></span>`;
+      item.querySelector(".reading-queue-book").addEventListener("click", () => openBook(book));
+      const rating = item.querySelector(".queue-book-rating");
+      if (Number.isFinite(book.rating)) rating.append(createStarRating(book.rating));
+      else { rating.className += " unrated"; rating.textContent = "Ikke ratet"; }
+      list.append(item);
+    });
+    return;
+  }
   document.querySelectorAll("[data-queue-tier]").forEach(button => {
     const active = Number(button.dataset.queueTier) === readingQueueTier;
     button.classList.toggle("active", active);
@@ -1079,6 +1118,10 @@ function renderReadingQueue() {
     list.append(item);
   });
 }
+document.querySelectorAll("[data-queue-view]").forEach(button => button.addEventListener("click", () => {
+  readingQueueView = button.dataset.queueView;
+  renderReadingQueue();
+}));
 function createStarRating(rating, onRate = null) {
   const widget = document.createElement("span");
   widget.className = onRate ? "star-rating star-rating-interactive" : "star-rating";
@@ -1119,7 +1162,7 @@ function createStarRating(rating, onRate = null) {
   return widget;
 }
 function renderRatings() {
-  const readBooks = libraryBooks().filter(book => book.read);
+  const readBooks = readInstancesOf(libraryBooks());
   const ratedBooks = readBooks
     .filter(book => Number.isFinite(book.rating))
     .sort((a, b) => b.rating - a.rating || bookCollator.compare(a.title, b.title));
@@ -1230,12 +1273,14 @@ function renderGroupCards() {
   });
 }
 function openBook(book = null, lookupSource = "all") {
+  wishlistBookMode = false;
   byId("bookForm").reset();
   byId("bookForm").querySelectorAll("input, select, textarea").forEach(control => { control.disabled = !isAuthed; });
   byId("lookupResults").replaceChildren();
   byId("lookupSource").value = lookupSource;
   byId("bookDialogTitle").textContent = book ? "Rediger bok" : "Legg til bok";
   byId("deleteBook").classList.toggle("hidden", !book);
+  byId("readAgain").classList.toggle("hidden", !book?.read);
   byId("bookId").value = book?.id || "";
   byId("bookIsKindle").value = String(!!book?.isKindle);
   byId("bookAmazonAsin").value = book?.amazonAsin || "";
@@ -1542,6 +1587,11 @@ byId("bookForm").addEventListener("submit", async event => {
     loanDueDate: byId("bookLoanedTo").value.trim() && byId("bookLoanDueDate").value || null
   };
   try {
+    if (wishlistBookMode) {
+      await api(id ? `/api/wishlist-books/${encodeURIComponent(id)}` : "/api/wishlist-books", { method: id ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(book) });
+      wishlistBookMode = false;
+      byId("bookDialog").close(); await refresh(); toast("Boken er lagt til i ønskelisten."); return;
+    }
     const send = suffix => api(id ? `/api/books/${encodeURIComponent(id)}` : `/api/books${suffix}`, { method: id ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(book) });
     let result;
     try { result = await send(""); }
@@ -1561,6 +1611,13 @@ byId("deleteBook").addEventListener("click", async () => {
   const id = byId("bookId").value;
   if (!id || !confirm("Slette boken fra biblioteket?")) return;
   try { await api(`/api/books/${encodeURIComponent(id)}`, { method: "DELETE" }); byId("bookDialog").close(); selected.delete(id); await refresh(); toast("Boken er slettet."); }
+  catch (error) { reportError(error); }
+});
+byId("readAgain").addEventListener("click", async () => {
+  const id = byId("bookId").value;
+  const year = Number(prompt("Hvilket år leste du boken på nytt?", String(new Date().getFullYear())));
+  if (!id || !Number.isInteger(year) || year < 1000 || year > 2100) return;
+  try { await api(`/api/books/${encodeURIComponent(id)}/read-again?year=${year}`, { method: "POST" }); byId("bookDialog").close(); await refresh(); toast("Gjennomlesingen er registrert."); }
   catch (error) { reportError(error); }
 });
 byId("clearSelection").addEventListener("click", () => { selected.clear(); renderBooks(); });
@@ -1641,14 +1698,31 @@ byId("sendForm").addEventListener("submit", async event => {
     byId("sendDialog").close(); toast(`${result.books} bøker sendt i ${result.batches} e-post(er).`);
   } catch (error) { reportError(error, byId("sendStatus")); }
 });
-byId("addWishlist").addEventListener("click", () => byId("wishlistDialog").showModal());
-byId("wishlistEmptyAdd").addEventListener("click", () => byId("wishlistDialog").showModal());
-byId("wishlistForm").addEventListener("submit", async event => {
-  event.preventDefault();
+byId("addWishlistBook").addEventListener("click", () => { openBook(); wishlistBookMode = true; byId("deleteBook").classList.add("hidden"); byId("bookDialogTitle").textContent = "Legg til i ønskelisten"; });
+byId("findSeriesBooks").addEventListener("click", async event => {
+  const button = event.currentTarget; button.disabled = true; seriesBooksScanActive = true; renderSeriesBooksProgress();
+  const poll = setInterval(async () => {
+    try {
+      seriesBooksScan = await api("/api/series-books-scan");
+      const latestRecommendations = await api("/api/recommended-books");
+      const oldIds = recommendedBooks.map(item => item.book.id).join("|");
+      const newIds = latestRecommendations.map(item => item.book.id).join("|");
+      if (oldIds !== newIds) { recommendedBooks = latestRecommendations; renderWishlistBooks(true); }
+      renderSeriesBooksProgress();
+    }
+    catch (error) { console.debug("Kunne ikke hente søkefremdrift", error); }
+  }, 1000);
   try {
-    await api("/api/wishlists", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: byId("wishlistTitle").value.trim(), bookTitle: byId("wishBookTitle").value.trim(), author: byId("wishAuthor").value.trim(), note: byId("wishNote").value.trim() }) });
-    byId("wishlistDialog").close(); await refresh(); toast("Ønsket er lagt til.");
-  } catch (error) { reportError(error); }
+    const result = await api("/api/books/fetch-series-books", { method: "POST" });
+    seriesBooksScan = result.state;
+    await refresh();
+    toast(`Søket undersøkte ${seriesBooksScan.total} serier og fant ${result.count} forslag.`);
+  } catch (error) {
+    try { seriesBooksScan = await api("/api/series-books-scan"); } catch { /* Vis siste kjente fremdrift. */ }
+    reportError(error);
+  } finally {
+    clearInterval(poll); seriesBooksScanActive = false; button.disabled = false; renderSeriesBooksProgress();
+  }
 });
 byId("epubFiles").addEventListener("change", async event => {
   const files = [...event.target.files];

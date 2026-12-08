@@ -16,6 +16,10 @@ public sealed class LibraryStore(IWebHostEnvironment environment)
         try
         {
             var books = await ReadAsync<Book>("books.json");
+            await MigrateReadYearsAsync(books);
+            var occurrences = await ReadAsync<ReadOccurrence>("read-history.json");
+            foreach (var book in books)
+                book.ReadYears = occurrences.Where(item => item.BookId == book.Id).Select(item => item.Year).ToList();
             var updated = NormalizeBooks(books);
             foreach (var book in books)
                 book.Authors ??= [];
@@ -34,10 +38,17 @@ public sealed class LibraryStore(IWebHostEnvironment environment)
             NormalizeSeriesGenre(book);
             book.Genre = GenreNormalizer.Normalize(book.Genre);
             var books = await ReadAsync<Book>("books.json");
+            await MigrateReadYearsAsync(books);
             NormalizeBooks(books);
             var index = books.FindIndex(existing => existing.Id == book.Id);
             if (index >= 0)
             {
+                var oldBook = books[index];
+                var history = await ReadAsync<ReadOccurrence>("read-history.json");
+                if (book.Read && book.ReadYear is int completedYear && (!oldBook.Read || oldBook.ReadYear != completedYear))
+                    history.Add(new ReadOccurrence(book.Id, completedYear));
+                await WriteAsync("read-history.json", history);
+                book.ReadYears = history.Where(item => item.BookId == book.Id).Select(item => item.Year).ToList();
                 if (string.IsNullOrWhiteSpace(book.Series) && !string.IsNullOrWhiteSpace(books[index].Series))
                 {
                     book.Series = books[index].Series;
@@ -67,6 +78,39 @@ public sealed class LibraryStore(IWebHostEnvironment environment)
             return true;
         }
         finally { _gate.Release(); }
+    }
+
+    public async Task<bool> MarkReadAgainAsync(string id, int year)
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            var books = await ReadAsync<Book>("books.json");
+            var book = books.FirstOrDefault(item => item.Id == id);
+            if (book is null) return false;
+            var history = await ReadAsync<ReadOccurrence>("read-history.json");
+            history.Add(new ReadOccurrence(id, year));
+            await WriteAsync("read-history.json", history);
+            book.Read = true; book.ReadYear = year; book.IsCurrentlyReading = false; book.CurrentPage = null;
+            await WriteAsync("books.json", books);
+            return true;
+        }
+        finally { _gate.Release(); }
+    }
+
+    private async Task MigrateReadYearsAsync(List<Book> books)
+    {
+        var history = await ReadAsync<ReadOccurrence>("read-history.json");
+        var changed = false;
+        foreach (var book in books)
+        {
+            if (book.Read && book.ReadYear is int year && !history.Any(item => item.BookId == book.Id && item.Year == year))
+            {
+                history.Add(new ReadOccurrence(book.Id, year));
+                changed = true;
+            }
+        }
+        if (changed) await WriteAsync("read-history.json", history);
     }
 
     public async Task<List<Book>> GetBooksPendingApprovalAsync()
@@ -518,6 +562,160 @@ public sealed class LibraryStore(IWebHostEnvironment environment)
         finally { _gate.Release(); }
     }
 
+    public async Task<List<RecommendedBook>> GetRecommendedBooksAsync()
+    {
+        await _gate.WaitAsync();
+        try { return await ReadAsync<RecommendedBook>("recommended-books.json"); }
+        finally { _gate.Release(); }
+    }
+
+    public async Task SaveRecommendedBooksAsync(List<RecommendedBook> recommendations)
+    {
+        await _gate.WaitAsync();
+        try { await WriteAsync("recommended-books.json", recommendations); }
+        finally { _gate.Release(); }
+    }
+
+    public async Task<SeriesBookScanState> GetSeriesBookScanStateAsync()
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            var states = await ReadAsync<SeriesBookScanState>("series-books-scan.json");
+            return states.FirstOrDefault() ?? new SeriesBookScanState();
+        }
+        finally { _gate.Release(); }
+    }
+
+    public async Task SaveSeriesBookScanStateAsync(SeriesBookScanState state)
+    {
+        await _gate.WaitAsync();
+        try { await WriteAsync("series-books-scan.json", [state]); }
+        finally { _gate.Release(); }
+    }
+
+    public async Task<List<ReadingGoal>> GetReadingGoalsAsync()
+    {
+        await _gate.WaitAsync();
+        try { return await ReadAsync<ReadingGoal>("reading-goals.json"); }
+        finally { _gate.Release(); }
+    }
+
+    public async Task SaveReadingGoalAsync(ReadingGoal goal)
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            var goals = await ReadAsync<ReadingGoal>("reading-goals.json");
+            var index = goals.FindIndex(item => item.Year == goal.Year);
+            if (index < 0) goals.Add(goal); else goals[index] = goal;
+            await WriteAsync("reading-goals.json", goals);
+        }
+        finally { _gate.Release(); }
+    }
+
+    public async Task<bool> DeleteReadingGoalAsync(int year)
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            var goals = await ReadAsync<ReadingGoal>("reading-goals.json");
+            if (goals.RemoveAll(item => item.Year == year) == 0) return false;
+            await WriteAsync("reading-goals.json", goals);
+            return true;
+        }
+        finally { _gate.Release(); }
+    }
+
+    public async Task<bool> AddWishlistBookAsync(Book book)
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            var wishlist = await ReadAsync<Book>("wishlist-books.json");
+            if (wishlist.Any(item => BookKey(item) == BookKey(book))) return false;
+            book.Id = Guid.NewGuid().ToString("N");
+            wishlist.Add(book);
+            await WriteAsync("wishlist-books.json", wishlist);
+            var suggestions = await ReadAsync<RecommendedBook>("recommended-books.json");
+            if (suggestions.RemoveAll(item => BookKey(item.Book) == BookKey(book)) > 0)
+                await WriteAsync("recommended-books.json", suggestions);
+            return true;
+        }
+        finally { _gate.Release(); }
+    }
+
+    public async Task<bool> DeleteWishlistBookAsync(string id)
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            var wishlist = await ReadAsync<Book>("wishlist-books.json");
+            if (wishlist.RemoveAll(book => book.Id == id) == 0) return false;
+            await WriteAsync("wishlist-books.json", wishlist);
+            return true;
+        }
+        finally { _gate.Release(); }
+    }
+
+    public async Task<bool> DeleteRecommendedBookAsync(string id)
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            var recommendations = await ReadAsync<RecommendedBook>("recommended-books.json");
+            if (recommendations.RemoveAll(item => item.Book.Id == id) == 0) return false;
+            await WriteAsync("recommended-books.json", recommendations);
+            var states = await ReadAsync<SeriesBookScanState>("series-books-scan.json");
+            if (states.Count > 0) { states[0].Found = recommendations.Count; await WriteAsync("series-books-scan.json", states); }
+            return true;
+        }
+        finally { _gate.Release(); }
+    }
+
+    public async Task<bool> UpdateWishlistBookAsync(string id, Book book)
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            var wishlist = await ReadAsync<Book>("wishlist-books.json");
+            var index = wishlist.FindIndex(item => item.Id == id);
+            if (index < 0) return false;
+            book.Id = id;
+            wishlist[index] = book;
+            await WriteAsync("wishlist-books.json", wishlist);
+            return true;
+        }
+        finally { _gate.Release(); }
+    }
+
+    public async Task<List<Book>> GetWishlistBooksAsync()
+    {
+        await _gate.WaitAsync();
+        try { return await ReadAsync<Book>("wishlist-books.json"); }
+        finally { _gate.Release(); }
+    }
+
+    public async Task<bool> TransferWishlistBookAsync(string id)
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            var wishlist = await ReadAsync<Book>("wishlist-books.json");
+            var book = wishlist.FirstOrDefault(item => item.Id == id);
+            if (book is null) return false;
+            wishlist.Remove(book);
+            var books = await ReadAsync<Book>("books.json");
+            book.Id = Guid.NewGuid().ToString("N");
+            book.Read = false; book.ReadYear = null; book.ReadYears = []; book.IsCurrentlyReading = false;
+            books.Add(book);
+            await WriteAsync("books.json", books);
+            await WriteAsync("wishlist-books.json", wishlist);
+            return true;
+        }
+        finally { _gate.Release(); }
+    }
+
     public async Task SaveWishlistAsync(Wishlist wishlist)
     {
         await _gate.WaitAsync();
@@ -718,6 +916,47 @@ public sealed class LibraryStore(IWebHostEnvironment environment)
             || (isbn.Length > 0 && IsbnDigits(book.Isbn) == isbn));
     }
 
+    public static bool IsDuplicateBook(Book existing, Book candidate)
+    {
+        return TitleComparisonKeys(existing).Overlaps(TitleComparisonKeys(candidate));
+    }
+
+    private static HashSet<string> TitleComparisonKeys(Book book)
+    {
+        static string Normalize(string? value)
+        {
+            var title = System.Text.RegularExpressions.Regex.Replace(value ?? "", @"\([^)]*\)|\[[^\]]*\]", " ");
+            var decomposed = title.Normalize(NormalizationForm.FormD)
+                .Where(c => System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.NonSpacingMark);
+            var words = new string(decomposed.Select(c => char.IsLetterOrDigit(c) ? char.ToLowerInvariant(c) : ' ').ToArray())
+                .Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
+            if (words.Count > 1 && words[0] is "the" or "a" or "an" or "en" or "et" or "ei" or "den" or "det" or "de")
+                words.RemoveAt(0);
+            return string.Join(' ', words);
+        }
+
+        var rawTitle = book.Title ?? "";
+        var original = Normalize(rawTitle);
+        var keys = new HashSet<string>(StringComparer.Ordinal);
+        if (original.Length > 0) keys.Add(original);
+        var colon = rawTitle.IndexOf(':');
+        if (colon > 0)
+        {
+            var beforeSubtitle = Normalize(rawTitle[..colon]);
+            if (beforeSubtitle.Length > 0) keys.Add(beforeSubtitle);
+        }
+        var series = Normalize(book.Series);
+        if (series.Length >= 3 && original.Length > 0)
+        {
+            var withoutSeries = System.Text.RegularExpressions.Regex.Replace(Normalize(rawTitle),
+                $@"(?<![\p{{L}}\p{{N}}]){System.Text.RegularExpressions.Regex.Escape(series)}(?![\p{{L}}\p{{N}}])", " ");
+            withoutSeries = System.Text.RegularExpressions.Regex.Replace(withoutSeries, @"^(?:\d+\s+)+|(?:\s+\d+)+$", " ");
+            withoutSeries = Normalize(withoutSeries);
+            if (withoutSeries.Length > 0) keys.Add(withoutSeries);
+        }
+        return keys;
+    }
+
     private static string IsbnDigits(string? isbn) =>
         new string((isbn ?? "").Where(character => char.IsDigit(character) || character is 'x' or 'X').ToArray()).ToUpperInvariant();
 
@@ -836,7 +1075,7 @@ public sealed class LibraryStore(IWebHostEnvironment environment)
         return path;
     }
 
-    private static readonly string[] BackupFiles = ["books.json", "openlibrary-unmatched.json", "reading-queue.json", "wishlists.json"];
+    private static readonly string[] BackupFiles = ["books.json", "openlibrary-unmatched.json", "reading-queue.json", "wishlists.json", "read-history.json", "wishlist-books.json", "recommended-books.json", "series-books-scan.json", "reading-goals.json"];
 
     public async Task<byte[]> CreateBackupAsync()
     {
