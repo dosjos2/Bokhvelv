@@ -1,0 +1,421 @@
+:root[data-theme="midnight"] {
+  color-scheme: dark;
+  --ink: #f2eefb;
+  --muted: #aaa3bc;
+  --line: #383247;
+  --paper: #11111a;
+  --white: #1b1a27;
+  --violet: #c0a3f5;
+  --violet-dark: #e0d0ff;
+  --green: #83d6b0;
+  --peach: #edaa8c;
+  --yellow: #e5c77c;
+  --shadow: 0 18px 50px #0000003d;
+}
+
+:root[data-theme="future"] {
+  color-scheme: dark;
+  --ink: #e7fbff;
+  --muted: #8cb5c3;
+  --line: #164b60;
+  --paper: #06111d;
+  --white: #0c1c2b;
+  --violet: #4cecff;
+  --violet-dark: #c2f8ff;
+  --green: #c1ff5b;
+  --peach: #ff68d7;
+  --yellow: #efff66;
+  --shadow: 0 18px 45px #00111d99;
+}
+
+:root[data-theme="bookbinder"] {
+  color-scheme: light;
+  --ink: #33271e;
+  --muted: #756655;
+  --line: #d8c8ad;
+  --paper: #f2ead9;
+  --white: #fffaf0;
+  --violet: #9a493c;
+  --violet-dark: #672f2a;
+  --green: #60734e;
+  --peach: #bd7657;
+  --yellow: #b28b43;
+  --shadow: 0 8px 20px #624a3014;
+}
+
+:root[data-theme="popart"] {
+  color-scheme: light;
+  --ink: #241d34;
+  --muted: #655c70;
+  --line: #302844;
+  --paper: #fff5dd;
+  --white: #fffdf7;
+  --violet: #ed5146;
+  --violet-dark: #39327c;
+  --green: #078674;
+  --peach: #f26492;
+  --yellow: #e8b52e;
+  --shadow: 5px 5px 0 #342d6940;
+}
+
+html[data-theme] body {
+  background-color: var(--paper);
+  color: var(--ink);
+}
+
+html[data-theme="midnight"] body {
+  background-image:
+    radial-gradient(ellipse at 18% 0%, #5542762b, transparent 42%),
+    radial-gradient(ellipse at 95% 36%, #8d5d3920, transparent 34%);
+  background-attachment: fixed;
+}
+
+html[data-theme="future"] body {
+  background-image:
+    radial-gradient(ellipse at 80% 0%, #174d6b42, transparent 40%),
+    radial-gradient(ellipse at 8% 38%, #4d267d30, transparent 36%),
+    linear-gradient(#46eaff0a 1px, transparent 1px),
+    linear-gradient(90deg, #46eaff0a 1px, transparent 1px);
+  background-size: auto, auto, 34px 34px, 34px 34px;
+  background-attachment: fixed;
+}
+
+html[data-theme="bookbinder"] body {
+  background-image: radial-gradient(ellipse at 12% 0%, #fffdf4 0, transparent 38%), linear-gradient(135deg, #f2ead9, #e8ddc8);
+  background-attachment: fixed;
+}
+
+html[data-theme="popart"] body {
+  background-image:
+    radial-gradient(circle at 94% 7%, #f2649230 0 110px, transparent 112px),
+    radial-gradient(circle at 6% 36%, #0786741b 0 130px, transparent 132px),
+    radial-gradient(#39327c0d 1px, transparent 1.5px);
+  background-size: auto, auto, 18px 18px;
+  background-attachment: fixed;
+}
+
+html[data-theme] .sidebar,
+html[data-theme] .mobile-topbar {
+  background: var(--white);
+  background: color-mix(in srgb, var(--white) 92%, transparent);
+  border-color: var(--line);
+  color: var(--ink);
+  backdrop-filter: blur(18px);
+}
+
+html[data-theme] .sidebar .brand,
+html[data-theme] .mobile-brand,
+html[data-theme] .page-heading h1,
+html[data-theme] .section-title h2,
+html[data-theme] .book-title,
+html[data-theme] .book-card,
+html[data-theme] .group-card,
+html[data-theme] .wish-card,
+html[data-theme] .statistics-panel,
+html[data-theme] .statistics-card,
+html[data-theme] .rating-row,
+html[data-theme] .reading-queue-item,
+html[data-theme] .approval-book-card,
+html[data-theme] .series-order-card,
+html[data-theme] .so-shelf,
+html[data-theme] .so-stat,
+html[data-theme] .collection-manage,
+html[data-theme] .collection-heading,
+html[data-theme] .book-collection-picker {
+  color: var(--ink);
+}
+
+html[data-theme] .stat-card,
+html[data-theme] .book-card,
+html[data-theme] .group-card,
+html[data-theme] .wish-card,
+html[data-theme] .statistics-panel,
+html[data-theme] .statistics-card,
+html[data-theme] .rating-row,
+html[data-theme] .reading-queue-item,
+html[data-theme] .approval-book-card,
+html[data-theme] .series-order-card,
+html[data-theme] .so-shelf,
+html[data-theme] .so-stat,
+html[data-theme] .sync-card,
+html[data-theme] .book-collection-tabs button,
+html[data-theme] .book-collection-picker,
+html[data-theme] .lookup-result,
+html[data-theme] .upload-card,
+html[data-theme] .search-box,
+html[data-theme] .duplicate-row,
+html[data-theme] .wish-entry,
+html[data-theme] .dialog {
+  background-color: var(--white);
+  border-color: var(--line);
+  box-shadow: var(--shadow);
+}
+
+html[data-theme] .cover,
+html[data-theme] .so-book,
+html[data-theme] .series-order-cover-fallback {
+  background-color: var(--white);
+  background-color: color-mix(in srgb, var(--white) 76%, var(--violet));
+}
+
+html[data-theme] .book-author,
+html[data-theme] .book-meta,
+html[data-theme] .stat-card small,
+html[data-theme] .approval-book-info p,
+html[data-theme] .approval-book-info small,
+html[data-theme] .group-card p,
+html[data-theme] .wish-card p,
+html[data-theme] .page-heading p,
+html[data-theme] .section-title p,
+html[data-theme] .muted,
+html[data-theme] .statistics-empty,
+html[data-theme] .so-head p,
+html[data-theme] .series-order-heading span,
+html[data-theme] .series-order-intro,
+html[data-theme] .statistics-footnote {
+  color: var(--muted);
+}
+
+html[data-theme] input:not([type="checkbox"]):not([type="radio"]),
+html[data-theme] select,
+html[data-theme] textarea {
+  background-color: var(--white);
+  background-color: color-mix(in srgb, var(--white) 82%, var(--paper));
+  border-color: var(--line);
+  color: var(--ink);
+}
+
+html[data-theme] input::placeholder,
+html[data-theme] textarea::placeholder {
+  color: var(--muted);
+  opacity: .78;
+}
+
+html[data-theme] .quiet-button,
+html[data-theme] .mobile-menu-toggle,
+html[data-theme] .series-order-item,
+html[data-theme] .reading-queue-actions button,
+html[data-theme] .book-collection-tabs button {
+  background-color: var(--white);
+  background-color: color-mix(in srgb, var(--white) 85%, var(--paper));
+  border-color: var(--line);
+  color: var(--ink);
+}
+
+html[data-theme] .primary-button {
+  background: linear-gradient(135deg, var(--violet), color-mix(in srgb, var(--violet) 50%, var(--peach)));
+  color: #171321;
+  box-shadow: 0 7px 22px color-mix(in srgb, var(--violet) 28%, transparent);
+}
+
+html[data-theme] .nav-link { color: var(--muted); }
+html[data-theme] .nav-link:hover,
+html[data-theme] .nav-link.active { background: color-mix(in srgb, var(--violet) 15%, var(--white)); color: var(--violet-dark); }
+html[data-theme] .nav-link i { background: color-mix(in srgb, var(--white) 70%, var(--paper)); color: var(--muted); }
+html[data-theme] .nav-link.active i { background: var(--white); color: var(--violet-dark); }
+html[data-theme] .nav-label,
+html[data-theme] .sidebar-bottom { color: var(--muted); }
+html[data-theme] .stat-icon { background: color-mix(in srgb, var(--violet) 16%, var(--white)); color: var(--violet-dark); }
+html[data-theme] .so-bar { background: color-mix(in srgb, var(--violet) 18%, var(--white)); }
+html[data-theme] .so-bar span { background: linear-gradient(90deg, var(--violet), var(--green)); }
+html[data-theme] .group-switch,
+html[data-theme] .queue-tier-tabs button.active { background: color-mix(in srgb, var(--white) 70%, var(--paper)); }
+html[data-theme] .group-switch button { color: var(--muted); }
+html[data-theme] .group-switch button.active { background: var(--white); color: var(--violet-dark); }
+html[data-theme] .book-collection-tabs button.active { background: color-mix(in srgb, var(--violet) 16%, var(--white)); color: var(--violet-dark); }
+html[data-theme] .so-badge { background: color-mix(in srgb, var(--violet) 19%, var(--white)); color: var(--violet-dark); }
+html[data-theme] .so-badge-gap { background: color-mix(in srgb, var(--peach) 20%, var(--white)); color: var(--peach); }
+html[data-theme] .so-gap { border-color: var(--line); color: var(--muted); }
+html[data-theme] .format-pill { background: color-mix(in srgb, var(--violet) 18%, var(--white)); color: var(--violet-dark); }
+html[data-theme] .read-badge { background: color-mix(in srgb, var(--green) 22%, var(--white)); color: var(--green); }
+html[data-theme] .selection-bar,
+html[data-theme] .duplicate-row { background: color-mix(in srgb, var(--violet) 14%, var(--white)); color: var(--ink); }
+html[data-theme] .notice { background: color-mix(in srgb, var(--violet) 14%, var(--white)); color: var(--muted); }
+html[data-theme] .notice.error { background: #552c36; color: #ffc3c3; }
+html[data-theme] .group-heading { border-color: var(--line); color: var(--ink); }
+html[data-theme] .dialog::backdrop { background: #03030ab8; }
+html[data-theme] .close-button { background: color-mix(in srgb, var(--white) 75%, var(--paper)); color: var(--muted); }
+html[data-theme] .mobile-nav-backdrop { background: #03030acc; }
+
+html[data-theme="midnight"] .book-card,
+html[data-theme="midnight"] .stat-card,
+html[data-theme="midnight"] .statistics-panel,
+html[data-theme="midnight"] .series-order-card {
+  border-radius: 14px;
+  box-shadow: 0 14px 42px #05040c66, inset 0 1px #ffffff0a;
+}
+
+html[data-theme="midnight"] .primary-button {
+  color: #21172f;
+}
+
+html[data-theme="midnight"] .currently-reading-card {
+  background: radial-gradient(circle at 90% 0, #a987df4d, transparent 43%), linear-gradient(135deg, #201b32, #382b50 62%, #6f4e61);
+  border-color: #d9c3ff40;
+}
+
+html[data-theme="midnight"] .next-book-inner {
+  background: radial-gradient(circle at 0 100%, #c78ebd45, transparent 48%), linear-gradient(135deg, #211a33, #453151 58%, #774760);
+}
+
+html[data-theme="future"] .sidebar,
+html[data-theme="future"] .mobile-topbar {
+  background: #071522ed;
+  border-color: #1a7188;
+  box-shadow: 0 0 30px #12cce31b;
+}
+
+html[data-theme="future"] .book-card,
+html[data-theme="future"] .stat-card,
+html[data-theme="future"] .statistics-panel,
+html[data-theme="future"] .group-card,
+html[data-theme="future"] .wish-card,
+html[data-theme="future"] .reading-queue-item,
+html[data-theme="future"] .rating-row,
+html[data-theme="future"] .series-order-card,
+html[data-theme="future"] .so-shelf {
+  background: linear-gradient(145deg, #0d2030ed, #091724f5);
+  border: 1px solid #1b7188a8;
+  box-shadow: 0 12px 35px #00101d99, inset 0 1px #61f5ff12;
+}
+
+html[data-theme="future"] .book-card:hover,
+html[data-theme="future"] .group-card:hover,
+html[data-theme="future"] .wish-card:hover {
+  border-color: #55efff;
+  box-shadow: 0 0 0 1px #55efff5c, 0 16px 45px #00cde332;
+}
+
+html[data-theme="future"] .brand-icon,
+html[data-theme="future"] .stat-icon,
+html[data-theme="future"] .nav-link.active {
+  box-shadow: 0 0 18px #32e7ff4a;
+}
+
+html[data-theme="future"] .primary-button {
+  background: linear-gradient(105deg, #43eaff, #8c7dff 58%, #ff68d7);
+  color: #04121b;
+  box-shadow: 0 0 22px #35ddf448;
+}
+
+html[data-theme="future"] .currently-reading-card {
+  background: radial-gradient(circle at 100% 0, #30e9ff45, transparent 45%), linear-gradient(135deg, #091b2a, #102e42 58%, #35234b);
+  border: 1px solid #57eeff60;
+  box-shadow: 0 0 34px #11cce329, inset 0 1px #b7fbff22;
+}
+
+html[data-theme="future"] .next-book-inner {
+  background: radial-gradient(circle at 0 100%, #ff68d744, transparent 48%), linear-gradient(135deg, #0c1a35, #18234d 55%, #49234d);
+  border-color: #9d83ff72;
+  box-shadow: 0 0 34px #9c63ff2b, inset 0 1px #ffffff20;
+}
+
+html[data-theme="future"] .eyebrow,
+html[data-theme="future"] .page-heading h1,
+html[data-theme="future"] .section-title h2 {
+  text-shadow: 0 0 20px #53edff2e;
+}
+
+html[data-theme="future"] button:focus-visible,
+html[data-theme="future"] input:focus-visible,
+html[data-theme="future"] select:focus-visible {
+  outline-color: #54f1ff;
+  box-shadow: 0 0 0 4px #43eaff2b;
+}
+
+html[data-theme="bookbinder"] .sidebar,
+html[data-theme="bookbinder"] .mobile-topbar {
+  background: #e8ddc8;
+  border-color: #d0bda0;
+}
+
+html[data-theme="bookbinder"] .page-heading h1,
+html[data-theme="bookbinder"] .section-title h2,
+html[data-theme="bookbinder"] .book-title,
+html[data-theme="bookbinder"] .dialog-head h2,
+html[data-theme="bookbinder"] .theme-choice-copy strong {
+  font-family: Georgia, "Times New Roman", serif;
+  letter-spacing: -.25px;
+}
+
+html[data-theme="bookbinder"] .book-card,
+html[data-theme="bookbinder"] .stat-card,
+html[data-theme="bookbinder"] .statistics-panel,
+html[data-theme="bookbinder"] .group-card,
+html[data-theme="bookbinder"] .wish-card,
+html[data-theme="bookbinder"] .series-order-card,
+html[data-theme="bookbinder"] .so-shelf {
+  border: 1px solid #d6c5a8;
+  border-radius: 5px;
+  box-shadow: 0 5px 15px #59432a12, inset 0 0 0 3px #fffaf04a;
+}
+
+html[data-theme="bookbinder"] .book-card { border-top: 4px solid #80443b; }
+html[data-theme="bookbinder"] .brand-icon { border-radius: 4px; background: #71382f; box-shadow: none; }
+html[data-theme="bookbinder"] .primary-button { background: linear-gradient(140deg, #91483a, #68372f); color: #fff8e9; box-shadow: 0 4px 10px #68372f26; }
+html[data-theme="bookbinder"] .nav-link.active { background: #e0d1b5; color: #672f2a; }
+html[data-theme="bookbinder"] .currently-reading-card { background: radial-gradient(circle at 100% 0, #c59a6b55, transparent 48%), linear-gradient(135deg, #45342c, #704a3d 62%, #8d624a); border-color: #b78a61; }
+html[data-theme="bookbinder"] .next-book-inner { background: radial-gradient(circle at 0 100%, #bd765755, transparent 48%), linear-gradient(135deg, #402f34, #703f3c 58%, #95594a); }
+
+html[data-theme="popart"] .sidebar,
+html[data-theme="popart"] .mobile-topbar {
+  background: #ffe9a8;
+  border-right: 2px solid #302844;
+  border-bottom: 2px solid #302844;
+  backdrop-filter: none;
+}
+
+html[data-theme="popart"] .book-card,
+html[data-theme="popart"] .stat-card,
+html[data-theme="popart"] .statistics-panel,
+html[data-theme="popart"] .group-card,
+html[data-theme="popart"] .wish-card,
+html[data-theme="popart"] .series-order-card,
+html[data-theme="popart"] .so-shelf {
+  border: 2px solid #302844;
+  border-radius: 12px;
+  box-shadow: 4px 4px 0 #302844;
+}
+
+html[data-theme="popart"] .book-card:nth-child(3n + 1) { border-top: 7px solid #ed5146; }
+html[data-theme="popart"] .book-card:nth-child(3n + 2) { border-top: 7px solid #078674; }
+html[data-theme="popart"] .book-card:nth-child(3n) { border-top: 7px solid #e8b52e; }
+html[data-theme="popart"] .brand-icon { border: 2px solid #302844; border-radius: 50%; background: #ed5146; box-shadow: 3px 3px 0 #302844; }
+html[data-theme="popart"] .primary-button { background: #ed5146; color: #241d34; border: 2px solid #302844; box-shadow: 3px 3px 0 #302844; }
+html[data-theme="popart"] .quiet-button { border: 2px solid #302844; box-shadow: 2px 2px 0 #302844; }
+html[data-theme="popart"] .nav-link.active { background: #39327c; color: #fffdf7; }
+html[data-theme="popart"] .stat-icon { border: 1px solid #302844; border-radius: 50%; }
+html[data-theme="popart"] .currently-reading-card { background: radial-gradient(circle at 100% 0, #ffe65b 0 12%, transparent 12.5%), linear-gradient(120deg, #078674, #087e83 52%, #39327c); border: 2px solid #241d34; box-shadow: 5px 5px 0 #241d34; }
+html[data-theme="popart"] .next-book-inner { background: radial-gradient(circle at 0 100%, #f26492 0 17%, transparent 17.5%), linear-gradient(130deg, #39327c, #5550a2 58%, #ed5146); border: 2px solid #241d34; box-shadow: 5px 5px 0 #241d34; }
+html[data-theme="popart"] .eyebrow { color: #078674; }
+
+.theme-dialog { width: min(94vw, 510px); }
+.theme-dialog-copy { margin: -8px 0 18px; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.theme-choices { display: grid; gap: 10px; }
+.theme-choice { display: grid; grid-template-columns: 92px minmax(0,1fr) 28px; align-items: center; gap: 14px; width: 100%; min-height: 82px; padding: 10px; border: 1px solid var(--line); border-radius: 14px; background: var(--white); color: var(--ink); text-align: left; cursor: pointer; transition: transform .16s, border-color .16s, box-shadow .16s; }
+.theme-choice:hover { transform: translateY(-2px); border-color: var(--violet); box-shadow: var(--shadow); }
+.theme-choice.selected { border-color: var(--violet); box-shadow: 0 0 0 2px color-mix(in srgb, var(--violet) 22%, transparent); }
+.theme-preview { position: relative; display: flex; align-items: flex-end; gap: 4px; height: 58px; padding: 9px; overflow: hidden; border-radius: 9px; }
+.theme-preview i { display: block; width: 13px; height: 31px; border-radius: 3px 3px 2px 2px; background: var(--swatch-book); box-shadow: 0 3px 8px #0005; }
+.theme-preview i:nth-child(2) { height: 39px; }
+.theme-preview i:nth-child(3) { height: 35px; }
+.theme-preview b { position: absolute; top: 9px; right: 9px; width: 30px; height: 20px; border: 1px solid #ffffff3b; border-radius: 6px; background: var(--swatch-card); }
+.theme-preview-original { --swatch-book: #8974c4; --swatch-card: #fff; background: linear-gradient(135deg,#f2eff9,#e7e2f2); }
+.theme-preview-midnight { --swatch-book: #d8c1a0; --swatch-card: #292537; background: linear-gradient(135deg,#171522,#34283f); }
+.theme-preview-future { --swatch-book: #50eaff; --swatch-card: #10283a; background: linear-gradient(135deg,#06111d,#16354a); }
+.theme-preview-bookbinder { --swatch-book: #91483a; --swatch-card: #fffaf0; background: linear-gradient(135deg,#e8ddc8,#cbb796); }
+.theme-preview-popart { --swatch-book: #ed5146; --swatch-card: #fffdf7; background: linear-gradient(135deg,#ffe9a8,#f26492); }
+.theme-choice-copy { display: grid; gap: 4px; }
+.theme-choice-copy strong { font: 700 15px Manrope, sans-serif; }
+.theme-choice-copy small { color: var(--muted); font-size: 12px; }
+.theme-choice-check { display: grid; place-items: center; width: 25px; height: 25px; border: 1px solid var(--line); border-radius: 50%; color: transparent; }
+.theme-choice.selected .theme-choice-check { border-color: var(--violet); background: var(--violet); color: var(--paper); }
+
+html[data-theme="midnight"] .theme-choice,
+html[data-theme="future"] .theme-choice { background: var(--white); color: var(--ink); border-color: var(--line); }
+
+@media(max-width:520px) {
+  .theme-dialog { padding: 16px; }
+  .theme-choice { grid-template-columns: 72px minmax(0,1fr) 26px; gap: 10px; min-height: 76px; }
+  .theme-preview { height: 52px; }
+}

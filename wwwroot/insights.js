@@ -212,7 +212,7 @@ function renderInsightsPanel(container, activeBooks, readBooks) {
 
   const note = document.createElement("p");
   note.className = "statistics-footnote";
-  note.textContent = "Bokhylle lagrer bare leseår, ikke dato for fullført lesing, så månedsoppdeling er ikke tilgjengelig. Statistikken vises på årsnivå.";
+  note.textContent = "Månedsfordelingen bruker bare lesinger der måneden er registrert. Eldre lesehistorikk har ofte bare årstall; nye fullføringer lagrer også måned.";
   container.replaceChildren(panel, note);
 }
 
@@ -240,8 +240,9 @@ function renderInsights() {
     toolbar.append(select, button);
     const imageButton = document.createElement("button");
     imageButton.type = "button";
-    imageButton.textContent = "⬇ Last ned som bilde";
-    imageButton.addEventListener("click", () => downloadWrappedImage(Number(select.value), imageButton));
+    imageButton.className = "quiet-button";
+    imageButton.textContent = "↗ Del / last ned";
+    imageButton.addEventListener("click", () => shareWrappedImage(Number(select.value), imageButton));
     toolbar.append(imageButton);
   }
   const panel = insightsContainer("insightsPanel", toolbar, "after");
@@ -254,17 +255,63 @@ function wrappedYearsOf(readBooks) {
   return years.includes(current) ? [current, ...years.filter(year => year !== current)] : years;
 }
 
-function wrappedSlides(year) {
+const wrappedMonths = ["Jan", "Feb", "Mar", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Des"];
+
+function readEventsOf(books) {
+  return books.flatMap(book => {
+    const history = Array.isArray(book.readHistory) && book.readHistory.length
+      ? book.readHistory
+      : readYearsOf(book).map(year => ({ year, month: year === book.readYear ? book.readMonth : null }));
+    return history.map(entry => ({ ...book, readYear: entry.year, readMonth: entry.month ?? null }));
+  });
+}
+
+function wrappedYearData(year) {
   const activeBooks = libraryBooks();
-  const readBooks = readInstancesOf(activeBooks);
-  const yearBooks = readBooks.filter(book => book.readYear === year);
+  const allEvents = readEventsOf(activeBooks);
+  const yearBooks = allEvents.filter(book => book.readYear === year);
+  const previousBooks = allEvents.filter(book => book.readYear === year - 1);
   const pages = yearBooks.reduce((sum, book) => sum + pagesOf(book), 0);
+  const previousPages = previousBooks.reduce((sum, book) => sum + pagesOf(book), 0);
   const authorTop = topBy(yearBooks, authorsOf, () => 1).sort((a, b) => b.count - a.count || bookCollator.compare(a.label, b.label))[0];
   const genreTop = topBy(yearBooks, genresOf, () => 1).sort((a, b) => b.count - a.count || bookCollator.compare(a.label, b.label))[0];
+  const monthly = Array(12).fill(0);
+  let unknownMonthCount = 0;
+  yearBooks.forEach(book => {
+    if (Number.isInteger(book.readMonth) && book.readMonth >= 1 && book.readMonth <= 12) monthly[book.readMonth - 1]++;
+    else unknownMonthCount++;
+  });
+  const priorAuthors = new Set(allEvents.filter(book => book.readYear < year).flatMap(authorsOf).map(groupKey));
+  const isNewAuthor = book => authorsOf(book).some(author => !priorAuthors.has(groupKey(author)));
+  const ratedNewAuthor = yearBooks.filter(book => book.rating >= 4 && isNewAuthor(book))
+    .sort((a, b) => b.rating - a.rating || bookCollator.compare(a.title, b.title))[0];
+  const newAuthorBook = yearBooks.filter(isNewAuthor)
+    .sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0) || bookCollator.compare(a.title, b.title))[0];
   const best = yearBooks.filter(book => book.rating > 0)
     .sort((a, b) => b.rating - a.rating || pagesOf(b) - pagesOf(a) || bookCollator.compare(a.title, b.title))[0];
+  const highRatedBook = yearBooks.filter(book => book.rating >= 4)
+    .sort((a, b) => b.rating - a.rating || pagesOf(b) - pagesOf(a) || bookCollator.compare(a.title, b.title))[0];
+  const surprise = ratedNewAuthor || newAuthorBook || highRatedBook || null;
+
+  const seriesCounts = new Map();
+  yearBooks.forEach(book => {
+    const key = groupKey(book.series);
+    if (key && !book.noSeries) seriesCounts.set(key, (seriesCounts.get(key) ?? 0) + 1);
+  });
+  const seriesProgress = [...seriesCounts.entries()].map(([key, yearCount]) => {
+    const books = activeBooks.filter(book => !book.noSeries && groupKey(book.series) === key);
+    const readCount = books.filter(book => book.read).length;
+    return { key, name: books[0]?.series || key, yearCount, readCount, total: books.length };
+  }).sort((a, b) => b.yearCount - a.yearCount || (b.readCount / Math.max(1, b.total)) - (a.readCount / Math.max(1, a.total)) || bookCollator.compare(a.name, b.name));
+
+  return { activeBooks, allEvents, yearBooks, previousBooks, pages, previousPages, authorTop, genreTop, monthly, unknownMonthCount, isNewAuthor, surprise, best, seriesProgress };
+}
+
+function wrappedSlides(year) {
+  const data = wrappedYearData(year);
+  const { allEvents, yearBooks, previousBooks, pages, previousPages, authorTop, genreTop, monthly, unknownMonthCount, isNewAuthor, surprise, best, seriesProgress } = data;
   const longest = yearBooks.filter(hasPages).sort((a, b) => b.pageCount - a.pageCount)[0];
-  const earlier = new Set(readBooks.filter(book => Number.isInteger(book.readYear) && book.readYear < year).map(book => groupKey(book.series)).filter(Boolean));
+  const earlier = new Set(allEvents.filter(book => book.readYear < year).map(book => groupKey(book.series)).filter(Boolean));
   const newSeries = new Map();
   yearBooks.forEach(book => {
     const key = groupKey(book.series);
@@ -283,17 +330,48 @@ function wrappedSlides(year) {
   const authorBooks = authorTop ? byRating(yearBooks.filter(book => authorsOf(book).includes(authorTop.label))) : [];
   const genreBooks = genreTop ? byRating(yearBooks.filter(book => genresOf(book).includes(genreTop.label))) : [];
   const seriesBooks = [...newSeries.keys()].map(key => yearBooks.find(book => groupKey(book.series) === key)).filter(Boolean);
+  const knownMonthTotal = monthly.reduce((sum, count) => sum + count, 0);
+  const peakMonthIndex = monthly.reduce((bestIndex, count, index) => count > monthly[bestIndex] ? index : bestIndex, 0);
+  const monthlyChart = `<div class="wrapped-month-chart" role="img" aria-label="Antall registrerte fullføringer per måned">${monthly.map((count, index) => `<div class="wrapped-month"><b>${count || ""}</b><i style="height:${Math.max(4, count / Math.max(1, ...monthly) * 100)}%"></i><small>${wrappedMonths[index]}</small></div>`).join("")}</div>`;
+  const topGenres = topBy(yearBooks, genresOf, () => 1).sort((a, b) => b.count - a.count || bookCollator.compare(a.label, b.label)).slice(0, 3);
+  const priorGenres = topBy(previousBooks, genresOf, () => 1).sort((a, b) => b.count - a.count || bookCollator.compare(a.label, b.label));
+  const previousGenreByKey = new Map(priorGenres.map(entry => [groupKey(entry.label), entry]));
+  const tasteRows = topGenres.map(entry => {
+    const previous = previousGenreByKey.get(groupKey(entry.label));
+    const currentShare = Math.round(entry.count / Math.max(1, yearBooks.length) * 100);
+    const previousShare = Math.round((previous?.count ?? 0) / Math.max(1, previousBooks.length) * 100);
+    return `<div class="wrapped-taste-row"><strong>${escapeText(entry.label)}</strong><span>${currentShare}%</span><i><b style="width:${currentShare}%"></b></i><span>${previousBooks.length ? `${previousShare}%` : "—"}</span><i><b style="width:${previousShare}%"></b></i></div>`;
+  }).join("");
+  const priorGenreTop = priorGenres[0];
+  const priorAuthorTop = topBy(previousBooks, authorsOf, () => 1).sort((a, b) => b.count - a.count || bookCollator.compare(a.label, b.label))[0];
+  const monthPattern = knownMonthTotal
+    ? `${monthly.filter(count => count > 0).length} aktive måneder · mest i ${wrappedMonths[peakMonthIndex]} (${monthly[peakMonthIndex]} ${monthly[peakMonthIndex] === 1 ? "bok" : "bøker"})`
+    : "Måneder er ikke registrert for dette leseåret";
+  const previousMonthTotal = previousBooks.filter(book => Number.isInteger(book.readMonth) && book.readMonth >= 1 && book.readMonth <= 12).length;
+  const progressHtml = seriesProgress.length
+    ? `<div class="wrapped-series-list">${seriesProgress.slice(0, 4).map(entry => `<div><strong>${escapeText(entry.name)}</strong><span>${entry.yearCount} lest i ${year} · ${entry.readCount}/${entry.total} registrerte bøker lest</span></div>`).join("")}</div>`
+    : `<p class="wrapped-lead">Ingen serieinformasjon er registrert på bøkene du leste dette året.</p>`;
+  const compareHtml = previousBooks.length
+    ? `<div class="wrapped-summary"><div><b>${nf(yearBooks.length)}</b><span>bøker i ${year}</span></div><div><b>${nf(previousBooks.length)}</b><span>bøker i ${year - 1}</span></div><div><b>${nf(pages)}</b><span>sider i ${year}</span></div><div><b>${nf(previousPages)}</b><span>sider i ${year - 1}</span></div></div><p class="wrapped-lead">${year} hadde ${yearBooks.length - previousBooks.length === 0 ? "like mange" : `${nf(Math.abs(yearBooks.length - previousBooks.length))} ${yearBooks.length > previousBooks.length ? "flere" : "færre"}`} registrerte bøker. Månedsdata: ${knownMonthTotal ? `${monthly.filter(count => count > 0).length} aktive måneder` : "ikke registrert"} mot ${previousMonthTotal ? `${new Set(previousBooks.filter(book => book.readMonth).map(book => book.readMonth)).size} aktive måneder` : "ingen registrerte måneder"} året før.</p>`
+    : `<p class="wrapped-lead">Det finnes ikke lesehistorikk for ${year - 1}, så sammenligningen er begrenset.</p>`;
   const slides = [
     { tone: 0, html: `<p class="wrapped-kicker">Ditt leseår</p><h2 class="wrapped-big">${year}</h2><p class="wrapped-lead">Her er året ditt i bøker.</p>${row(byRating(yearBooks), 5)}` },
-    { tone: 1, html: `<p class="wrapped-kicker">Du leste</p><h2 class="wrapped-big">${nf(yearBooks.length)}</h2><p class="wrapped-lead">${yearBooks.length === 1 ? "bok" : "bøker"}${pages ? ` og <b>${nf(pages)}</b> sider` : ""}</p>` }
+    { tone: 1, html: `<p class="wrapped-kicker">Du leste</p><h2 class="wrapped-big">${nf(yearBooks.length)}</h2><p class="wrapped-lead">${yearBooks.length === 1 ? "bok" : "bøker"}${pages ? ` og <b>${nf(pages)}</b> sider` : ""}</p>` },
+    { tone: 2, html: `<p class="wrapped-kicker">Lesereisen måned for måned</p>${monthlyChart}<p class="wrapped-lead">${escapeText(monthPattern)}</p>${unknownMonthCount ? `<p class="wrapped-data-note">Måned mangler for ${unknownMonthCount} ${unknownMonthCount === 1 ? "lesing" : "lesinger"}.</p>` : ""}` }
   ];
   if (mosaic.length >= 3) slides.push({ tone: 3, html: `<p class="wrapped-kicker">Årets bøker</p><div class="wrapped-mosaic">${mosaicHtml}</div>` });
   if (authorTop) slides.push({ tone: 2, html: `<p class="wrapped-kicker">Mest leste forfatter</p><h2 class="wrapped-title">${escapeText(authorTop.label)}</h2><p class="wrapped-lead">${nf(authorTop.count)} ${authorTop.count === 1 ? "bok" : "bøker"} i ${year}</p>${row(authorBooks, 5)}` });
   if (genreTop) slides.push({ tone: 3, html: `<p class="wrapped-kicker">Favorittsjanger</p><h2 class="wrapped-title">${escapeText(genreTop.label)}</h2><p class="wrapped-lead">${nf(genreTop.count)} ${genreTop.count === 1 ? "bok" : "bøker"} fra denne sjangeren</p>${row(genreBooks, 5)}` });
+  slides.push({ tone: 3, html: `<p class="wrapped-kicker">Smaken din i ${year}</p><p class="wrapped-lead">${genreTop ? `Mest lest: ${escapeText(genreTop.label)}` : "Ingen sjanger registrert"}${authorTop ? ` · ${escapeText(authorTop.label)}` : ""}</p>${previousBooks.length ? `<div class="wrapped-taste-legend"><span>Sjanger</span><b>${year}</b><b>${year - 1}</b></div>${tasteRows}` : `<p class="wrapped-lead">Ingen lesehistorikk å sammenligne med ${year - 1}.</p>`}<p class="wrapped-data-note">${priorGenreTop || priorAuthorTop ? `I ${year - 1} var ${priorGenreTop ? escapeText(priorGenreTop.label) : "ukjent sjanger"}${priorAuthorTop ? ` og ${escapeText(priorAuthorTop.label)}` : ""} mest fremtredende.` : `Ingen sammenlignbare smaksdata for ${year - 1}.`}</p>` });
+  slides.push({ tone: 1, html: `<p class="wrapped-kicker">Seriene du fortsatte på</p>${progressHtml}` });
+  slides.push({ tone: 4, html: surprise
+    ? `<p class="wrapped-kicker">Årets overraskelse</p>${cover(surprise)}<h2 class="wrapped-title">${escapeText(surprise.title)}</h2><p class="wrapped-lead">${escapeText(authorsOf(surprise).join(", ") || "Ukjent forfatter")}${surprise.rating > 0 ? ` · ${"★".repeat(Math.round(surprise.rating))}` : ""}</p><p class="wrapped-data-note">${isNewAuthor(surprise) ? "Første registrerte bok av denne forfatteren" : "Blant de høyest vurderte bøkene dine i år"}</p>`
+    : `<p class="wrapped-kicker">Årets overraskelse</p><h2 class="wrapped-title">En ny oppdagelse?</h2><p class="wrapped-lead">Gi leste bøker en personlig rating eller registrer forfattere for å finne årets overraskelse.</p>` });
+  slides.push({ tone: 0, html: `<p class="wrapped-kicker">Året mot året før</p>${compareHtml}` });
   if (best) slides.push({ tone: 4, html: `<p class="wrapped-kicker">Høyest vurderte bok</p>${cover(best)}<h2 class="wrapped-title">${escapeText(best.title)}</h2><p class="wrapped-lead">${escapeText(authorsOf(best).join(", ") || "Ukjent forfatter")} · ${"★".repeat(Math.round(best.rating))}</p>` });
   if (longest) slides.push({ tone: 1, html: `<p class="wrapped-kicker">Lengste bok</p>${cover(longest)}<h2 class="wrapped-title">${escapeText(longest.title)}</h2><p class="wrapped-lead"><b>${nf(longest.pageCount)}</b> sider</p>` });
   if (newSeries.size) slides.push({ tone: 2, html: `<p class="wrapped-kicker">Nye serier påbegynt</p><h2 class="wrapped-big">${nf(newSeries.size)}</h2><p class="wrapped-lead">${[...newSeries.values()].slice(0, 5).map(escapeText).join(", ")}${newSeries.size > 5 ? " m.fl." : ""}</p>${row(seriesBooks, 5)}` });
-  slides.push({ tone: 0, html: `<p class="wrapped-kicker">Oppsummert · ${year}</p>${row(byRating(yearBooks), 6)}<div class="wrapped-summary"><div><b>${nf(yearBooks.length)}</b><span>bøker</span></div><div><b>${nf(pages)}</b><span>sider</span></div><div><b>${authorTop ? escapeText(authorTop.label) : "—"}</b><span>forfatter</span></div><div><b>${genreTop ? escapeText(genreTop.label) : "—"}</b><span>sjanger</span></div></div><p class="wrapped-lead">Takk for et godt leseår!</p>` });
+  slides.push({ tone: 0, html: `<p class="wrapped-kicker">Oppsummert · ${year}</p>${row(byRating(yearBooks), 6)}<div class="wrapped-summary"><div><b>${nf(yearBooks.length)}</b><span>bøker</span></div><div><b>${nf(pages)}</b><span>sider</span></div><div><b>${authorTop ? escapeText(authorTop.label) : "—"}</b><span>forfatter</span></div><div><b>${genreTop ? escapeText(genreTop.label) : "—"}</b><span>sjanger</span></div></div><p class="wrapped-lead">${escapeText(monthPattern)}${seriesProgress[0] ? ` · ${escapeText(seriesProgress[0].name)} ${seriesProgress[0].readCount}/${seriesProgress[0].total}` : ""}</p><p class="wrapped-data-note">Del eller last ned oppsummeringen som bilde.</p>` });
   return slides;
 }
 
@@ -305,7 +383,7 @@ function openWrapped(year) {
   dialog.innerHTML = `<div class="wrapped-collage" aria-hidden="true"></div>
     <div class="wrapped-stage" aria-live="polite"></div>
     <button type="button" class="wrapped-play" aria-label="Pause">❚❚</button>
-    <button type="button" class="wrapped-save">⬇ Last ned som bilde</button>
+    <button type="button" class="wrapped-save">↗ Del / last ned</button>
     <button type="button" class="wrapped-close" aria-label="Lukk">×</button>
     <button type="button" class="wrapped-nav wrapped-prev" aria-label="Forrige">‹</button>
     <button type="button" class="wrapped-nav wrapped-next" aria-label="Neste">›</button>
@@ -367,7 +445,7 @@ function openWrapped(year) {
   dialog.addEventListener("click", event => { if (event.target === dialog) close(); });
   dialog.querySelector(".wrapped-close").addEventListener("click", close);
   const saveButton = dialog.querySelector(".wrapped-save");
-  saveButton.addEventListener("click", () => downloadWrappedImage(year, saveButton));
+  saveButton.addEventListener("click", () => shareWrappedImage(year, saveButton));
   dialog.querySelector(".wrapped-prev").addEventListener("click", () => show(index - 1));
   dialog.querySelector(".wrapped-next").addEventListener("click", () => show(index + 1));
   dots.forEach((dot, dotIndex) => dot.addEventListener("click", () => show(dotIndex)));
@@ -376,8 +454,9 @@ function openWrapped(year) {
   show(0);
 }
 function wrappedCovers(year, limit) {
-  const books = libraryBooks().filter(book => book.read && book.readYear === year && book.coverUrl);
-  return books.sort((a, b) => (b.rating || 0) - (a.rating || 0) || bookCollator.compare(a.title, b.title)).slice(0, limit);
+  const books = new Map();
+  readEventsOf(libraryBooks()).filter(book => book.readYear === year && book.coverUrl).forEach(book => books.set(book.id, book));
+  return [...books.values()].sort((a, b) => (b.rating || 0) - (a.rating || 0) || bookCollator.compare(a.title, b.title)).slice(0, limit);
 }
 
 function loadCoverImage(url) {
@@ -403,13 +482,9 @@ function roundedRect(ctx, x, y, w, h, r) {
 }
 
 async function renderWrappedImage(year) {
-  const readBooks = readInstancesOf(libraryBooks());
-  const yearBooks = readBooks.filter(book => book.readYear === year);
-  const pages = yearBooks.reduce((sum, book) => sum + pagesOf(book), 0);
-  const rank = (items) => items.sort((a, b) => b.count - a.count || bookCollator.compare(a.label, b.label))[0];
-  const authorTop = rank(topBy(yearBooks, authorsOf, () => 1));
-  const genreTop = rank(topBy(yearBooks, genresOf, () => 1));
-  const covers = wrappedCovers(year, 12);
+  const data = wrappedYearData(year);
+  const { yearBooks, pages, previousBooks, previousPages, authorTop, genreTop, monthly, seriesProgress, surprise, isNewAuthor } = data;
+  const covers = wrappedCovers(year, 8);
   const images = await Promise.all(covers.map(book => loadCoverImage(book.coverUrl)));
   const width = 1080, height = 1920;
   const canvas = document.createElement("canvas");
@@ -437,12 +512,12 @@ async function renderWrappedImage(year) {
   ctx.fillText("MITT LESEÅR", width / 2, 140);
   ctx.letterSpacing = "0px";
   ctx.globalAlpha = 1;
-  ctx.font = `800 260px ${font}`;
+  ctx.font = `800 220px ${font}`;
   ctx.fillText(String(year), width / 2, 390);
   const loaded = images.map((image, index) => ({ image, book: covers[index] })).filter(item => item.image);
-  const cols = 4, cw = 220, ch = 330, gap = 20;
+  const cols = 4, cw = 190, ch = 285, gap = 22;
   const rows = Math.ceil(loaded.length / cols);
-  const gridTop = 470;
+  const gridTop = 425;
   loaded.forEach(({ image }, index) => {
     const row = Math.floor(index / cols);
     const inRow = row === rows - 1 ? loaded.length - row * cols : cols;
@@ -465,33 +540,41 @@ async function renderWrappedImage(year) {
     ctx.drawImage(image, x + (cw - dw) / 2, y + (ch - dh) / 2, dw, dh);
     ctx.restore();
   });
-  const statsTop = gridTop + Math.max(rows, 1) * (ch + gap) + 30;
+  const statsTop = loaded.length ? gridTop + rows * (ch + gap) + 24 : 430;
   const cards = [
     [nf(yearBooks.length), yearBooks.length === 1 ? "bok" : "bøker"],
     [nf(pages), "sider"]
   ];
   cards.forEach(([value, label], index) => {
     const x = 70 + index * 480, w = 460;
-    roundedRect(ctx, x, statsTop, w, 150, 28);
+    roundedRect(ctx, x, statsTop, w, 128, 28);
     ctx.fillStyle = "#ffffff26";
     ctx.fill();
     ctx.fillStyle = "#fff";
-    ctx.font = `800 72px ${font}`;
-    ctx.fillText(value, x + w / 2, statsTop + 82);
+    ctx.font = `800 66px ${font}`;
+    ctx.fillText(value, x + w / 2, statsTop + 72);
     ctx.globalAlpha = .8;
     ctx.font = `600 26px ${font}`;
-    ctx.fillText(label.toUpperCase(), x + w / 2, statsTop + 125);
+    ctx.fillText(label.toUpperCase(), x + w / 2, statsTop + 108);
     ctx.globalAlpha = 1;
   });
-  const lines = [["Mest leste forfatter", authorTop?.label], ["Favorittsjanger", genreTop?.label]].filter(line => line[1]);
+  const monthCount = monthly.reduce((sum, count) => sum + count, 0);
+  const peakMonth = monthly.reduce((bestIndex, count, index) => count > monthly[bestIndex] ? index : bestIndex, 0);
+  const lines = [
+    ["LESEAKTIVITET", monthCount ? `${monthly.filter(count => count > 0).length} aktive måneder · mest i ${wrappedMonths[peakMonth]}` : "Månedsdata ikke registrert"],
+    ["SERIEFRAMDRIFT", seriesProgress[0] ? `${seriesProgress[0].name} · ${seriesProgress[0].readCount}/${seriesProgress[0].total} registrerte bøker lest` : "Ingen serier registrert i leseåret"],
+    ["ÅRETS OPPDAGELSE", surprise ? `${surprise.title} · ${authorsOf(surprise).join(", ") || "Ukjent forfatter"}${isNewAuthor(surprise) ? " · ny forfatter" : ""}` : "Ingen overraskelse kunne utledes av registreringene"],
+    ["SMAKEN DIN", [genreTop?.label, authorTop?.label].filter(Boolean).join(" · ") || "Ingen sjanger eller forfatter registrert"],
+    [`MOT ${year - 1}`, previousBooks.length ? `${yearBooks.length} mot ${previousBooks.length} bøker · ${nf(pages)} mot ${nf(previousPages)} sider` : `Ingen lesehistorikk fra ${year - 1}`]
+  ];
   lines.forEach(([label, value], index) => {
-    const y = statsTop + 230 + index * 120;
+    const y = statsTop + 178 + index * 103;
     ctx.globalAlpha = .75;
-    ctx.font = `600 24px ${font}`;
+    ctx.font = `700 22px ${font}`;
     ctx.fillText(label.toUpperCase(), width / 2, y);
     ctx.globalAlpha = 1;
-    ctx.font = `800 46px ${font}`;
-    ctx.fillText(fitText(ctx, value, width - 140), width / 2, y + 52);
+    ctx.font = `700 32px ${font}`;
+    ctx.fillText(fitText(ctx, value, width - 140), width / 2, y + 42);
   });
   ctx.globalAlpha = .7;
   ctx.font = `700 28px ${font}`;
@@ -500,21 +583,29 @@ async function renderWrappedImage(year) {
   return new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error("Kunne ikke lage bildet")), "image/png"));
 }
 
-async function downloadWrappedImage(year, button) {
+async function shareWrappedImage(year, button) {
   const label = button.textContent;
   button.disabled = true;
   button.textContent = "Lager bilde …";
   try {
     const blob = await renderWrappedImage(year);
+    const fileName = `bokhvelv-leseaar-${year}.png`;
+    if (typeof File !== "undefined" && navigator.share && navigator.canShare) {
+      const file = new File([blob], fileName, { type: "image/png" });
+      if (navigator.canShare({ files: [file] })) {
+        await navigator.share({ title: `Leseåret ${year}`, text: `Årsoppsummeringen min fra Bokhylle`, files: [file] });
+        return;
+      }
+    }
     const link = document.createElement("a");
     link.href = URL.createObjectURL(blob);
-    link.download = `bokhvelv-leseaar-${year}.png`;
+    link.download = fileName;
     document.body.append(link);
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(link.href), 4000);
   } catch (error) {
-    reportError(error);
+    if (error.name !== "AbortError") reportError(error);
   } finally {
     button.disabled = false;
     button.textContent = label;

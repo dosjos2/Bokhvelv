@@ -19,7 +19,13 @@ public sealed class LibraryStore(IWebHostEnvironment environment)
             await MigrateReadYearsAsync(books);
             var occurrences = await ReadAsync<ReadOccurrence>("read-history.json");
             foreach (var book in books)
-                book.ReadYears = occurrences.Where(item => item.BookId == book.Id).Select(item => item.Year).ToList();
+            {
+                var bookHistory = occurrences.Where(item => item.BookId == book.Id).ToList();
+                book.ReadYears = bookHistory.Select(item => item.Year).ToList();
+                book.ReadHistory = bookHistory.Select(item => new ReadHistoryEntry(item.Year, item.Month)).ToList();
+                var currentRead = bookHistory.LastOrDefault(item => item.Year == book.ReadYear);
+                if (currentRead is not null) book.ReadMonth = currentRead.Month;
+            }
             var updated = NormalizeBooks(books);
             foreach (var book in books)
                 book.Authors ??= [];
@@ -41,12 +47,37 @@ public sealed class LibraryStore(IWebHostEnvironment environment)
             await MigrateReadYearsAsync(books);
             NormalizeBooks(books);
             var index = books.FindIndex(existing => existing.Id == book.Id);
+            if (index < 0 && book.Read && book.ReadYear is int newReadYear)
+            {
+                var history = await ReadAsync<ReadOccurrence>("read-history.json");
+                history.Add(new ReadOccurrence(book.Id, newReadYear, book.ReadMonth));
+                await WriteAsync("read-history.json", history);
+                book.ReadYears = history.Where(item => item.BookId == book.Id).Select(item => item.Year).ToList();
+                book.ReadHistory = history.Where(item => item.BookId == book.Id).Select(item => new ReadHistoryEntry(item.Year, item.Month)).ToList();
+            }
             if (index >= 0)
             {
                 var oldBook = books[index];
                 var history = await ReadAsync<ReadOccurrence>("read-history.json");
-                if (book.Read && book.ReadYear is int completedYear && (!oldBook.Read || oldBook.ReadYear != completedYear))
-                    history.Add(new ReadOccurrence(book.Id, completedYear));
+                if (book.Read && book.ReadYear is int completedYear)
+                {
+                    var previousMonth = history.LastOrDefault(item => item.BookId == book.Id && item.Year == oldBook.ReadYear)?.Month ?? oldBook.ReadMonth;
+                    if (!oldBook.Read || oldBook.ReadYear != completedYear)
+                    {
+                        var completedMonth = book.ReadMonth;
+                        book.ReadMonth = completedMonth;
+                        history.Add(new ReadOccurrence(book.Id, completedYear, completedMonth));
+                    }
+                    else if (book.ReadMonth is null && previousMonth is int savedMonth)
+                    {
+                        book.ReadMonth = savedMonth;
+                    }
+                    else if (book.ReadMonth is int editedMonth && editedMonth != previousMonth)
+                    {
+                        var eventIndex = history.FindLastIndex(item => item.BookId == book.Id && item.Year == completedYear);
+                        if (eventIndex >= 0) history[eventIndex] = history[eventIndex] with { Month = editedMonth };
+                    }
+                }
                 await WriteAsync("read-history.json", history);
                 book.ReadYears = history.Where(item => item.BookId == book.Id).Select(item => item.Year).ToList();
                 if (string.IsNullOrWhiteSpace(book.Series) && !string.IsNullOrWhiteSpace(books[index].Series))
@@ -57,10 +88,12 @@ public sealed class LibraryStore(IWebHostEnvironment environment)
                 book.PendingApproval = books[index].PendingApproval;
                 book.EbookPath ??= books[index].EbookPath;
                 book.EbookFileName ??= books[index].EbookFileName;
+                book.EpubLocation ??= books[index].EpubLocation;
                 book.AdditionalEbookPaths = (books[index].AdditionalEbookPaths ?? new List<string>()).Concat(book.AdditionalEbookPaths ?? new List<string>())
                     .Where(path => !string.IsNullOrWhiteSpace(path) && !string.Equals(path, book.EbookPath, StringComparison.OrdinalIgnoreCase))
                     .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
                 book.ReadYears = (books[index].ReadYears ?? new List<int>()).Concat(book.ReadYears ?? new List<int>()).Distinct().Order().ToList();
+                book.ReadHistory = history.Where(item => item.BookId == book.Id).Select(item => new ReadHistoryEntry(item.Year, item.Month)).ToList();
                 book.PopularityRating ??= books[index].PopularityRating;
                 book.PopularityCount ??= books[index].PopularityCount;
                 book.PopularityCheckedAt ??= books[index].PopularityCheckedAt;
@@ -86,7 +119,7 @@ public sealed class LibraryStore(IWebHostEnvironment environment)
         finally { _gate.Release(); }
     }
 
-    public async Task<bool> MarkReadAgainAsync(string id, int year)
+    public async Task<bool> MarkReadAgainAsync(string id, int year, int? month = null)
     {
         await _gate.WaitAsync();
         try
@@ -95,9 +128,9 @@ public sealed class LibraryStore(IWebHostEnvironment environment)
             var book = books.FirstOrDefault(item => item.Id == id);
             if (book is null) return false;
             var history = await ReadAsync<ReadOccurrence>("read-history.json");
-            history.Add(new ReadOccurrence(id, year));
+            history.Add(new ReadOccurrence(id, year, month));
             await WriteAsync("read-history.json", history);
-            book.Read = true; book.ReadYear = year; book.IsCurrentlyReading = false; book.CurrentPage = null;
+            book.Read = true; book.ReadYear = year; book.ReadMonth = month; book.IsCurrentlyReading = false; book.CurrentPage = null;
             await WriteAsync("books.json", books);
             return true;
         }
@@ -112,7 +145,7 @@ public sealed class LibraryStore(IWebHostEnvironment environment)
         {
             if (book.Read && book.ReadYear is int year && !history.Any(item => item.BookId == book.Id && item.Year == year))
             {
-                history.Add(new ReadOccurrence(book.Id, year));
+                history.Add(new ReadOccurrence(book.Id, year, book.ReadMonth));
                 changed = true;
             }
         }
@@ -691,12 +724,22 @@ public sealed class LibraryStore(IWebHostEnvironment environment)
             merged.AdditionalEbookPaths = allEbookPaths.Where(path => !string.Equals(path, primaryEbookPath, StringComparison.OrdinalIgnoreCase)).ToList();
 
             var history = await ReadAsync<ReadOccurrence>("read-history.json");
+            var groupIds = group.Select(book => book.Id).ToHashSet(StringComparer.Ordinal);
+            var groupHistory = history.Where(item => groupIds.Contains(item.BookId)).ToList();
             var years = group.SelectMany(book => (book.ReadYears ?? []).Append(book.ReadYear ?? 0))
-                .Concat(history.Where(item => group.Any(book => book.Id == item.BookId)).Select(item => item.Year))
+                .Concat(groupHistory.Select(item => item.Year))
                 .Where(year => year > 0).Distinct().Order().ToList();
+            foreach (var year in years.Where(year => groupHistory.All(item => item.Year != year)))
+                groupHistory.Add(new ReadOccurrence(keep.Id, year));
+            groupHistory = groupHistory
+                .GroupBy(item => (item.Year, item.Month))
+                .Select(grouped => new ReadOccurrence(keep.Id, grouped.Key.Year, grouped.Key.Month))
+                .OrderBy(item => item.Year).ThenBy(item => item.Month ?? 0).ToList();
             merged.Read = group.Any(book => book.Read) || years.Count > 0;
             merged.ReadYears = years;
             merged.ReadYear = years.Count > 0 ? years[^1] : null;
+            merged.ReadHistory = groupHistory.Select(item => new ReadHistoryEntry(item.Year, item.Month)).ToList();
+            merged.ReadMonth = groupHistory.LastOrDefault(item => item.Year == merged.ReadYear)?.Month;
             merged.IsCurrentlyReading = !merged.Read && group.Any(book => book.IsCurrentlyReading);
             if (!merged.IsCurrentlyReading) merged.CurrentPage = null;
             else if (merged.CurrentPage is null)
@@ -712,7 +755,7 @@ public sealed class LibraryStore(IWebHostEnvironment environment)
             await WriteAsync("books.json", books);
 
             history.RemoveAll(item => removeIds.Contains(item.BookId) || item.BookId == keep.Id);
-            history.AddRange(years.Select(year => new ReadOccurrence(keep.Id, year)));
+            history.AddRange(groupHistory);
             await WriteAsync("read-history.json", history);
 
             var queue = await ReadAsync<string>("reading-queue.json");
@@ -988,8 +1031,12 @@ public sealed class LibraryStore(IWebHostEnvironment environment)
                 var existing = FindEpubMatch(books, book);
                 if (existing is not null)
                 {
-                    if (!string.IsNullOrWhiteSpace(existing.EbookPath)
-                        && File.Exists(ResolveEbookPath(existing.EbookPath)))
+                    var alreadyHasEpub = new[] { existing.EbookPath }
+                        .Concat(existing.AdditionalEbookPaths ?? [])
+                        .Where(path => !string.IsNullOrWhiteSpace(path))
+                        .Select(path => ResolveEbookPath(path!))
+                        .Any(File.Exists);
+                    if (alreadyHasEpub)
                     {
                         skipped++;
                         continue;

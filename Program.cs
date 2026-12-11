@@ -228,6 +228,19 @@ app.MapGet("/api/books", async (LibraryStore store, string? q, string? sort, str
     return Results.Ok(new { books, group = group ?? "none" });
 });
 
+app.MapGet("/api/books/{id}/epub", async (string id, LibraryStore store) =>
+{
+    var book = (await store.GetBooksAsync()).FirstOrDefault(item => item.Id == id);
+    if (book is null) return Results.NotFound();
+    var ebookPaths = new[] { book.EbookPath }.Concat(book.AdditionalEbookPaths ?? []);
+    var path = ebookPaths.Where(name => !string.IsNullOrWhiteSpace(name))
+        .Select(name => store.ResolveEbookPath(name!))
+        .FirstOrDefault(File.Exists);
+    return path is null
+        ? Results.NotFound(new { error = "Fant ingen tilgjengelig EPUB-fil for denne boken." })
+        : Results.File(path, "application/epub+zip", enableRangeProcessing: true);
+});
+
 app.MapGet("/api/reading-queue", async (LibraryStore store) =>
     Results.Ok(await store.GetReadingQueueAsync()));
 
@@ -252,6 +265,8 @@ app.MapPost("/api/books", async (Book book, bool? allowDuplicate, LibraryStore s
         return Results.BadRequest(new { error = "Tittel må fylles ut." });
     if (book.Rating is double rating && (rating < 0 || rating > 5 || Math.Abs(rating * 4 - Math.Round(rating * 4)) > 1e-8))
         return Results.BadRequest(new { error = "Rating må være mellom 0 og 5 i trinn på 0,25." });
+    if (book.ReadMonth is < 1 or > 12)
+        return Results.BadRequest(new { error = "Lesemåned må være mellom 1 og 12." });
     book.Id = string.IsNullOrWhiteSpace(book.Id) ? Guid.NewGuid().ToString("N") : book.Id;
     if (allowDuplicate != true && await store.FindDuplicateAsync(book, book.Id) is { } existing)
         return Results.Conflict(new { message = $"«{existing.Title}» finnes allerede i biblioteket.", existing });
@@ -293,6 +308,8 @@ app.MapPut("/api/books/{id}", async (string id, Book updated, LibraryStore store
         return Results.BadRequest(new { error = "Tittel må fylles ut." });
     if (updated.Rating is double rating && (rating < 0 || rating > 5 || Math.Abs(rating * 4 - Math.Round(rating * 4)) > 1e-8))
         return Results.BadRequest(new { error = "Rating må være mellom 0 og 5 i trinn på 0,25." });
+    if (updated.ReadMonth is < 1 or > 12)
+        return Results.BadRequest(new { error = "Lesemåned må være mellom 1 og 12." });
     updated.Id = id;
     string? coverWarning = null;
     try
@@ -643,8 +660,11 @@ app.MapPost("/api/books/{id}/not-interesting", async (string id, LibraryStore st
 app.MapDelete("/api/books/{id}", async (string id, LibraryStore store) =>
     await store.DeleteBookAsync(id) ? Results.NoContent() : Results.NotFound());
 
-app.MapPost("/api/books/{id}/read-again", async (string id, int? year, LibraryStore store) =>
-    await store.MarkReadAgainAsync(id, year ?? DateTime.Now.Year) ? Results.NoContent() : Results.NotFound());
+app.MapPost("/api/books/{id}/read-again", async (string id, int? year, int? month, LibraryStore store) =>
+{
+    if (month is < 1 or > 12) return Results.BadRequest(new { error = "Måned må være mellom 1 og 12." });
+    return await store.MarkReadAgainAsync(id, year ?? DateTime.Now.Year, month) ? Results.NoContent() : Results.NotFound();
+});
 
 app.MapGet("/api/book-collections", async (LibraryStore store) => Results.Ok(await store.GetBookCollectionsAsync()));
 app.MapPost("/api/book-collections", async (BookCollectionRequest request, LibraryStore store) =>

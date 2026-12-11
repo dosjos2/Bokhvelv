@@ -9,19 +9,26 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Bokhylle">
+  <script>try{const t=localStorage.getItem("bokhvelv.theme");if(["midnight","future","bookbinder","popart"].includes(t))document.documentElement.dataset.theme=t;}catch{}</script>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <title>Bokhylle — ditt private bokbibliotek</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/base.css?v=20261104-pop2">
-  <link rel="stylesheet" href="/styles.css?v=20261208-collections-merge">
-  <link rel="stylesheet" href="insights.css?v=3">
+  <link rel="stylesheet" href="/styles.css?v=20261208-mobile-drawer">
+  <link rel="stylesheet" href="insights.css?v=4">
   <link rel="stylesheet" href="loans-dupes.css">
   <link rel="stylesheet" href="suggestion.css?v=12">  <link rel="stylesheet" href="series.css?v=3">
+  <link rel="stylesheet" href="themes.css?v=2">
 </head>
 <body>
-  <aside class="sidebar">
+  <header class="mobile-topbar">
+    <button id="mobileMenuToggle" class="mobile-menu-toggle" type="button" aria-label="Åpne meny" aria-controls="appSidebar" aria-expanded="false"><span aria-hidden="true">☰</span><span>Meny</span></button>
+    <a class="mobile-brand" href="#"><span class="brand-icon">B</span><span>Bokhylle</span></a>
+  </header>
+  <button id="mobileNavBackdrop" class="mobile-nav-backdrop" type="button" aria-label="Lukk menyen"></button>
+  <aside class="sidebar" id="appSidebar">
     <a class="brand" href="#"><span class="brand-icon">B</span><span>Bokhylle<small>DITT PRIVATE BIBLIOTEK</small></span></a>
     <div class="nav-label">BIBLIOTEK</div>
     <button class="nav-link active" data-view="library"><span>▤</span> Alle bøker <i id="bookCount">0</i></button>
@@ -33,6 +40,7 @@
     <button class="nav-link" data-view="statistics"><span>▥</span> Statistikk</button>
     <button class="nav-link" data-view="openlibraryReview"><span>↻</span> Usynkroniserte <i id="openLibraryUnmatchedCount">0</i></button>
     <button class="nav-link" data-view="wishlist"><span>♡</span> Ønskeliste</button>
+    <button class="nav-link theme-open-button" id="themeOpen" type="button"><span aria-hidden="true">◉</span> Bytt design</button>
     <div class="side-spacer"></div>
     <button class="nav-link" id="importOpen" type="button" title="Importer bøker"><span>⇧</span> Importer bøker</button>
     <button class="nav-link" id="authButton" type="button"><span>⎆</span> <b>Logg inn med Google</b></button>
@@ -68,6 +76,7 @@
           <select id="sortSelect" aria-label="Sorter bøker"><option value="title">Tittel A–Å</option><option value="author">Forfatter A–Å</option><option value="genre">Sjanger</option><option value="pages">Sidetall</option><option value="rating">Rating (høyest først)</option></select>
           <select id="readFilter" aria-label="Filtrer etter lesestatus"><option value="all">Lest og ulest</option><option value="read">Kun lest</option><option value="unread">Kun ulest</option></select>
           <select id="formatFilter" aria-label="Filtrer etter format"><option value="all">Alle formater</option><option value="Physical">Fysiske bøker</option><option value="Ebook">E-bøker</option><option value="Both">Begge deler</option></select>
+          <select id="epubFilter" aria-label="Filtrer etter EPUB-tilgang"><option value="all">Alle bøker</option><option value="available">Har EPUB tilgjengelig</option></select>
           <select id="genreFilter" aria-label="Filtrer etter sjanger"><option value="all">Alle sjangre</option></select>
           <select id="groupSelect" aria-label="Grupper bøker"><option value="none">Ingen gruppering</option><option value="author">Grupper etter forfatter</option><option value="series">Grupper etter serie</option></select>
         </div>
@@ -188,6 +197,7 @@
         <button type="button" class="active" role="tab" aria-selected="true" data-review-kind="unmatched">Ingen treff i Open Library <span id="openLibraryUnmatchedTabCount">0</span></button>
         <button type="button" role="tab" aria-selected="false" data-review-kind="missingPages">Mangler sidetall <span id="missingPageCount">0</span></button>
         <button type="button" role="tab" aria-selected="false" data-review-kind="missingReadYear">Lest uten årstall <span id="missingReadYearCount">0</span></button>
+        <button type="button" role="tab" aria-selected="false" data-review-kind="missingReadMonth">Mangler lesemåned <span id="missingReadMonthCount">0</span></button>
         <button type="button" role="tab" aria-selected="false" data-review-kind="missingCovers">Mangler cover <span id="missingCoverCount">0</span></button>
         <button type="button" role="tab" aria-selected="false" data-review-kind="duplicates">Duplikater <span id="duplicateCount">0</span></button>
         <button type="button" role="tab" aria-selected="false" data-review-kind="loans">Utlånt <span id="loanCount">0</span></button>
@@ -203,6 +213,10 @@
       <div id="missingReadYearPanel" class="hidden" role="tabpanel">
         <div id="missingReadYearList" class="group-list"></div>
         <p id="missingReadYearEmpty" class="statistics-empty hidden">Ingen leste bøker mangler leseår.</p>
+      </div>
+      <div id="missingReadMonthPanel" class="hidden" role="tabpanel">
+        <div id="missingReadMonthList" class="group-list"></div>
+        <p id="missingReadMonthEmpty" class="statistics-empty hidden">Ingen leste bøker fra 2026 eller nyere mangler lesemåned.</p>
       </div>
       <div id="missingCoversPanel" class="hidden" role="tabpanel">
         <div id="missingCoversList" class="group-list"></div>
@@ -245,7 +259,10 @@
         <label class="check-field"><input id="bookCurrentlyReading" type="checkbox"> Leser nå (opptil tre bøker)</label>
         <label class="field hidden" id="currentPageField">Nåværende side<input id="bookCurrentPage" type="number" min="0"></label>
         <label class="check-field"><input id="bookNotInteresting" type="checkbox"> Ikke interessant</label>
-        <label class="field span-two hidden" id="readYearField">Leseår<input id="bookReadYear" type="number" min="1000" max="2100" step="1" placeholder="Årstall"></label>
+        <div class="form-grid span-two hidden" id="readYearField">
+          <label class="field">Leseår<input id="bookReadYear" type="number" min="1000" max="2100" step="1" placeholder="Årstall"></label>
+          <label class="field">Lesemåned<select id="bookReadMonth"><option value="">Ikke registrert</option><option value="1">Januar</option><option value="2">Februar</option><option value="3">Mars</option><option value="4">April</option><option value="5">Mai</option><option value="6">Juni</option><option value="7">Juli</option><option value="8">August</option><option value="9">September</option><option value="10">Oktober</option><option value="11">November</option><option value="12">Desember</option></select></label>
+        </div>
         <label class="field">Utlånt til<input id="bookLoanedTo" maxlength="200" placeholder="Valgfritt"></label>
         <label class="field">Utlånt dato<input id="bookLoanedDate" type="date"></label>
         <label class="field">Returneres innen<input id="bookLoanDueDate" type="date"></label>
@@ -315,10 +332,50 @@
     <div class="dialog-actions"><span></span><button class="quiet-button" id="manualLookup" type="button">Søk etter ISBN</button></div>
   </dialog>
   <div id="toast" class="toast" role="status"></div>
-  <script src="/app.js?v=20261208-series-order"></script>
+  <dialog id="themeDialog" class="dialog theme-dialog" aria-labelledby="themeDialogTitle">
+    <div class="dialog-head"><div><div class="eyebrow">BOKHYLLE · UTSEENDE</div><h2 id="themeDialogTitle">Velg design</h2></div><button class="close-button" type="button" data-theme-close aria-label="Lukk">×</button></div>
+    <p class="theme-dialog-copy">Velg uttrykket som passer leseplassen din. Valget lagres på denne enheten.</p>
+    <div class="theme-choices" role="group" aria-label="Tilgjengelige design">
+      <button class="theme-choice" type="button" data-theme-choice="original" aria-pressed="false">
+        <span class="theme-preview theme-preview-original" aria-hidden="true"><i></i><i></i><i></i><b></b></span>
+        <span class="theme-choice-copy"><strong>Original</strong><small>Dagens lyse bokhylle</small></span><span class="theme-choice-check" aria-hidden="true">✓</span>
+      </button>
+      <button class="theme-choice" type="button" data-theme-choice="midnight" aria-pressed="false">
+        <span class="theme-preview theme-preview-midnight" aria-hidden="true"><i></i><i></i><i></i><b></b></span>
+        <span class="theme-choice-copy"><strong>Midnatt</strong><small>Mørk, lun og elegant</small></span><span class="theme-choice-check" aria-hidden="true">✓</span>
+      </button>
+      <button class="theme-choice" type="button" data-theme-choice="future" aria-pressed="false">
+        <span class="theme-preview theme-preview-future" aria-hidden="true"><i></i><i></i><i></i><b></b></span>
+        <span class="theme-choice-copy"><strong>Neon framtid</strong><small>Futuristisk med lysende detaljer</small></span><span class="theme-choice-check" aria-hidden="true">✓</span>
+      </button>
+      <button class="theme-choice" type="button" data-theme-choice="bookbinder" aria-pressed="false">
+        <span class="theme-preview theme-preview-bookbinder" aria-hidden="true"><i></i><i></i><i></i><b></b></span>
+        <span class="theme-choice-copy"><strong>Bokbinderiet</strong><small>Varmt papir, lær og klassisk typografi</small></span><span class="theme-choice-check" aria-hidden="true">✓</span>
+      </button>
+      <button class="theme-choice" type="button" data-theme-choice="popart" aria-pressed="false">
+        <span class="theme-preview theme-preview-popart" aria-hidden="true"><i></i><i></i><i></i><b></b></span>
+        <span class="theme-choice-copy"><strong>Popkunst</strong><small>Fargerikt, grafisk og fullt av energi</small></span><span class="theme-choice-check" aria-hidden="true">✓</span>
+      </button>
+    </div>
+  </dialog>
+  <link rel="stylesheet" href="/reader.css?v=1">
+  <dialog id="readerDialog" class="reader-dialog" aria-label="E-bokleser">
+    <header class="reader-toolbar">
+      <button type="button" class="quiet-button" id="readerClose">Lukk</button>
+      <strong id="readerTitle">E-bokleser</strong>
+      <span id="readerProgress" aria-live="polite"></span>
+      <button type="button" class="quiet-button" id="readerPrevious" aria-label="Forrige side">Forrige</button>
+      <button type="button" class="quiet-button" id="readerNext" aria-label="Neste side">Neste</button>
+    </header>
+    <p class="reader-status" role="status" aria-live="polite"><span id="readerStatusText"></span><progress id="readerLoadingProgress" max="100" value="0" hidden></progress></p>
+    <div id="readerView" class="reader-view"></div>
+  </dialog>
+  <script src="https://cdn.jsdelivr.net/npm/epubjs@0.3.93/dist/epub.min.js"></script>
+  <script src="/app.js?v=20261209-reader"></script>
   <script defer src="loans-dupes.js?v=4"></script>
   <script defer src="series.js?v=5"></script>
-  <script defer src="insights.js?v=20261126-goals"></script>
+  <script defer src="insights.js?v=20261208-year-summary"></script>
+  <script defer src="themes.js?v=2"></script>
   <script>if ("serviceWorker" in navigator) window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));</script>
 </body>
 </html>

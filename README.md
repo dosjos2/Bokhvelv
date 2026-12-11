@@ -44,6 +44,8 @@ dotnet run
 
 ## Funksjoner
 
+- **Fortløpende innlasting:** boklisten vises så snart bokdataene er hentet og bygges opp i porsjoner. Tellere og paneler på forsiden og i sidemenyen oppdateres etter hvert som de ulike datakildene svarer.
+
 - **Bibliotek:** legg til og rediger bøker, søk og sorter (tittel, forfatter, sjanger, sidetall, rating), filtrer på lest/ulest, e-bok/fysisk/begge og Kindle, og grupper etter forfatter eller serie. Hold oversikt over utlån (hvem, når og frist).
 - **Leser nå:** opptil tre bøker om gangen vises som en vifte av omslag. Fyll inn «Nåværende side» under «Vis bok» for å få en grønn fremdriftsbar. Du kan avslutte lesingen eller markere boken som lest.
 - **Lesekø:** søk og filtrer på sjanger, serie og popularitetsrating, eller dra bøker mellom ti tiers. Bruk pilene eller «Flytt til…», sorter køen automatisk ut fra smaken din, og start lesingen direkte fra køen.

@@ -14,6 +14,7 @@ let pendingApprovalBooks = [];
 let readingQueue = [];
 let missingCoverIds = new Set();
 const selected = new Set();
+let bookRenderVersion = 0;
 let scannerStream;
 let scanTimer;
 let groupViewKind = "author";
@@ -26,6 +27,7 @@ const groupKey = (value) => String(value ?? "").trim().normalize("NFKC").toLocal
 const authorsOf = (book) => Array.isArray(book.authors) ? book.authors : [];
 const readYearsOf = book => Array.isArray(book.readYears) && book.readYears.length ? book.readYears : (book.read && Number.isInteger(book.readYear) ? [book.readYear] : []);
 const readInstancesOf = list => list.flatMap(book => readYearsOf(book).map(year => ({ ...book, readYear: year })));
+const hasEpub = book => Boolean(book?.ebookPath || book?.additionalEbookPaths?.some(Boolean));
 const libraryBooks = () => books.filter(book => !book.notInteresting && !book.pendingApproval);
 const genresOf = (book) => {
   const genres = new Map();
@@ -97,41 +99,50 @@ function hideTitleVolume(book) {
   return book;
 }
 async function refresh() {
-  if (typeof loadReadingGoals === "function") await loadReadingGoals();
+  const goalsLoad = typeof loadReadingGoals === "function" ? loadReadingGoals().then(() => {
+    renderStatistics();
+    renderNextBookSuggestion();
+  }).catch(reportError) : Promise.resolve();
   books = (await api("/api/books")).books.map(hideTitleVolume);
-  pendingApprovalBooks = await api("/api/books/pending-approval");
+  updateBookCounters();
+  renderNotInterestingBooks();
+  renderCurrentlyReading();
+  renderStatistics();
+  renderGroups();
+  renderNextBookSuggestion();
+  renderOpenLibraryUnmatched();
+
+  const loadPart = (url, apply) => api(url).then(value => { apply(value); return value; }).catch(error => { reportError(error); });
+  const auxiliaryLoads = [
+    loadPart("/api/books/pending-approval", value => { pendingApprovalBooks = value; byId("approvalCount").textContent = value.length; renderApprovalBooks(); }),
+    loadPart("/api/wishlist-books", value => { wishlistBooks = value; renderWishlistBooks(); }),
+    loadPart("/api/book-collections", value => { bookCollections = value; renderBookCollections(); }),
+    loadPart("/api/recommended-books", value => { recommendedBooks = value; renderWishlistBooks(true); renderNextBookSuggestion(); }),
+    loadPart("/api/suggestion-feedback", value => { suggestionFeedback = value; renderNextBookSuggestion(); }),
+    loadPart("/api/series-books-scan", value => { seriesBooksScan = value; renderSeriesBooksProgress(); }),
+    loadPart("/api/books/openlibrary-unmatched", value => { openLibraryUnmatchedBooks = value; updateAuxiliaryCounters(); renderOpenLibraryUnmatched(); }),
+    loadPart("/api/reading-queue", value => { readingQueue = value.filter(book => !book.notInteresting && !book.pendingApproval); updateAuxiliaryCounters(); renderReadingQueue(); }),
+    loadPart("/api/books/missing-covers", value => { missingCoverIds = new Set(value); renderOpenLibraryUnmatched(); })
+  ];
+  await renderBooks();
   selected.forEach(id => {
     if (!books.some(book => book.id === id && (book.ebookPath || book.additionalEbookPaths?.length) && !book.notInteresting && !book.pendingApproval))
       selected.delete(id);
   });
-  wishlistBooks = await api("/api/wishlist-books");
-  bookCollections = await api("/api/book-collections");
-  recommendedBooks = await api("/api/recommended-books");
-  suggestionFeedback = await api("/api/suggestion-feedback");
-  seriesBooksScan = await api("/api/series-books-scan");
-  renderSeriesBooksProgress();
-  openLibraryUnmatchedBooks = await api("/api/books/openlibrary-unmatched");
-  readingQueue = (await api("/api/reading-queue")).filter(book => !book.notInteresting && !book.pendingApproval);
-  missingCoverIds = new Set(await api("/api/books/missing-covers"));
-  renderBooks();
-  renderCurrentlyReading();
-  renderNotInterestingBooks();
-  renderApprovalBooks();
-  renderWishlistBooks();
-  renderBookCollections();
-  renderOpenLibraryUnmatched();
-  renderReadingQueue();
-  renderNextBookSuggestion();
-  renderStatistics();
-  renderGroups();
+  await Promise.allSettled([...auxiliaryLoads, goalsLoad]);
+  updateBookCounters();
+  updateAuxiliaryCounters();
+}
+function updateBookCounters() {
   const visibleBooks = libraryBooks();
   byId("bookCount").textContent = visibleBooks.length;
   byId("notInterestingCount").textContent = books.filter(book => book.notInteresting).length;
-  byId("approvalCount").textContent = pendingApprovalBooks.length;
   byId("statBooks").textContent = visibleBooks.length;
   byId("statRead").textContent = visibleBooks.filter(book => book.read).length;
   byId("statEbooks").textContent = visibleBooks.filter(book => book.format !== "Physical").length;
   byId("statPhysicalBooks").textContent = visibleBooks.filter(book => book.format !== "Ebook").length;
+}
+function updateAuxiliaryCounters() {
   byId("openLibraryUnmatchedCount").textContent = openLibraryUnmatchedBooks.filter(book => !book.notInteresting && !book.pendingApproval).length;
   byId("readingQueueCount").textContent = readingQueue.length;
 }
@@ -160,10 +171,12 @@ function filteredBooks() {
   const sort = byId("sortSelect").value;
   const readFilter = byId("readFilter").value;
   const formatFilter = byId("formatFilter").value;
+  const epubFilter = byId("epubFilter").value;
   const genreFilter = byId("genreFilter").value;
   let list = libraryBooks().filter(book =>
     (readFilter === "all" || (readFilter === "read" ? book.read : !book.read))
     && (formatFilter === "all" || book.format === formatFilter)
+    && (epubFilter === "all" || hasEpub(book))
     && (genreFilter === "all" || genresOf(book).some(genre => groupKey(genre) === genreFilter))
     && (!statisticsDrilldown || (statisticsDrilldown.type === "genre"
       ? genresOf(book).some(genre => groupKey(genre) === statisticsDrilldown.key)
@@ -187,7 +200,127 @@ function filteredBooks() {
   });
   return list;
 }
-function renderBooks() {
+let activeReaderBook = null;
+let activeReaderDocument = null;
+let activeReaderRendition = null;
+let activeReaderRequest = null;
+let readerSaveTimer = null;
+function scheduleEpubLocationSave(location) {
+  if (!activeReaderBook || !location?.start?.cfi) return;
+  activeReaderBook.epubLocation = location.start.cfi;
+  const currentBook = activeReaderBook;
+  clearTimeout(readerSaveTimer);
+  readerSaveTimer = setTimeout(async () => {
+    try {
+      await api(`/api/books/${encodeURIComponent(currentBook.id)}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(currentBook)
+      });
+    } catch (error) { console.warn("Kunne ikke lagre leseplasseringen.", error); }
+  }, 1200);
+}
+function fetchEpubArchive(url, onProgress) {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    activeReaderRequest = request;
+    request.open("GET", url);
+    request.responseType = "arraybuffer";
+    request.timeout = 180000;
+    request.onprogress = event => onProgress(event.loaded, event.lengthComputable ? event.total : 0);
+    request.onload = () => {
+      activeReaderRequest = null;
+      if (request.status >= 200 && request.status < 300 && request.response?.byteLength)
+        resolve(request.response);
+      else reject(new Error(request.status ? `Serveren svarte ${request.status}.` : "EPUB-filen var tom."));
+    };
+    request.onerror = () => { activeReaderRequest = null; reject(new Error("Nettverksfeil ved nedlasting av EPUB-filen.")); };
+    request.ontimeout = () => { activeReaderRequest = null; reject(new Error("Nedlastingen tok for lang tid. Prøv igjen med en raskere tilkobling.")); };
+    request.onabort = () => { activeReaderRequest = null; reject(new Error("Innlastingen ble avbrutt.")); };
+    request.send();
+  });
+}
+function formatBytes(bytes) {
+  return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.ceil(bytes / 1024)} kB`;
+}
+async function openEpubReader(book) {
+  if (typeof window.ePub !== "function") {
+    toast("E-bokleseren kunne ikke lastes. Kontroller internettilkoblingen og prøv igjen.");
+    return;
+  }
+  if (byId("readerDialog").open) byId("readerDialog").close();
+  activeReaderBook = book;
+  byId("readerTitle").textContent = book.title || "E-bokleser";
+  byId("readerProgress").textContent = "";
+  byId("readerStatusText").textContent = "Kobler til EPUB-filen …";
+  byId("readerStatusText").parentElement.classList.remove("hidden");
+  byId("readerLoadingProgress").hidden = true;
+  byId("readerLoadingProgress").value = 0;
+  byId("readerView").replaceChildren();
+  byId("readerDialog").showModal();
+  try {
+    const archive = await fetchEpubArchive(`/api/books/${encodeURIComponent(book.id)}/epub`, (loaded, total) => {
+      if (!byId("readerDialog").open) return;
+      byId("readerLoadingProgress").hidden = !total;
+      if (total) {
+        byId("readerLoadingProgress").value = Math.round(loaded / total * 100);
+        byId("readerStatusText").textContent = `Laster bok … ${Math.round(loaded / total * 100)} % (${formatBytes(loaded)} av ${formatBytes(total)})`;
+      } else {
+        byId("readerStatusText").textContent = `Laster bok … ${formatBytes(loaded)}`;
+      }
+    });
+    if (!byId("readerDialog").open) return;
+    byId("readerStatusText").textContent = "EPUB-filen er lastet. Pakker ut innholdet og åpner første side …";
+    byId("readerLoadingProgress").hidden = true;
+    activeReaderDocument = window.ePub(archive);
+    activeReaderRendition = activeReaderDocument.renderTo("readerView", {
+      width: "100%", height: "100%", spread: "none", flow: "paginated"
+    });
+    activeReaderRendition.on("relocated", location => {
+      const percentage = location.start?.percentage;
+      byId("readerProgress").textContent = Number.isFinite(percentage)
+        ? `${Math.round(percentage * 100)} %` : "";
+      byId("readerStatusText").textContent = "";
+      byId("readerStatusText").parentElement.classList.add("hidden");
+      scheduleEpubLocationSave(location);
+    });
+    await activeReaderDocument.ready;
+    try {
+      await activeReaderRendition.display(book.epubLocation || undefined);
+    } catch (error) {
+      if (!book.epubLocation) throw error;
+      book.epubLocation = null;
+      byId("readerStatusText").textContent = "Den lagrede leseplassen finnes ikke i denne filen. Starter fra begynnelsen …";
+      await activeReaderRendition.display();
+    }
+  } catch (error) {
+    if (!byId("readerDialog").open) return;
+    byId("readerLoadingProgress").hidden = true;
+    byId("readerStatusText").parentElement.classList.remove("hidden");
+    byId("readerStatusText").textContent = `Kunne ikke åpne EPUB-filen: ${error.message}`;
+  }
+}
+byId("readerPrevious").addEventListener("click", () => activeReaderRendition?.prev());
+byId("readerNext").addEventListener("click", () => activeReaderRendition?.next());
+byId("readerClose").addEventListener("click", () => byId("readerDialog").close());
+byId("readerDialog").addEventListener("close", () => {
+  clearTimeout(readerSaveTimer);
+  activeReaderRequest?.abort();
+  activeReaderRequest = null;
+  if (activeReaderBook?.epubLocation) {
+    const currentBook = activeReaderBook;
+    api(`/api/books/${encodeURIComponent(currentBook.id)}`, {
+      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(currentBook)
+    }).catch(error => console.warn("Kunne ikke lagre leseplasseringen.", error));
+  }
+  activeReaderRendition?.destroy?.();
+  activeReaderDocument?.destroy?.();
+  activeReaderRendition = null;
+  activeReaderDocument = null;
+  activeReaderBook = null;
+});
+async function renderBooks() {
+  const renderVersion = ++bookRenderVersion;
   renderGenreFilter();
   byId("statisticsDrilldown").classList.toggle("hidden", !statisticsDrilldown);
   if (statisticsDrilldown)
@@ -216,7 +349,9 @@ function renderBooks() {
   if (!list.length) return;
   const groupBy = byId("groupSelect").value;
   let lastGroup = null;
+  let renderedCount = 0;
   for (const book of list) {
+    if (renderVersion !== bookRenderVersion) return;
     const groupName = groupBy === "author" ? (authorsOf(book)[0] || "Ukjent forfatter") : groupBy === "series" ? (book.series || "Uten serie") : "";
     const key = groupKey(groupName);
     if (groupName && key !== lastGroup) {
@@ -233,6 +368,23 @@ function renderBooks() {
       : `<span class="cover-placeholder">${escapeText(book.title)}</span>`;
     const selectionControl = `<input class="book-check" type="checkbox" aria-label="Velg ${escapeText(book.title)}" ${selected.has(book.id) ? "checked" : ""}>`;
     card.innerHTML = `${selectionControl}<div class="cover">${cover}${book.read ? '<span class="read-badge">LEST</span>' : `<input class="read-check" type="checkbox" aria-label="Marker ${escapeText(book.title)} som lest">`}${popularityChip(book)}</div><div class="book-info"><div class="book-title">${escapeText(book.title)}</div><div class="book-author">${escapeText(authorsOf(book).join(", ") || "Ukjent forfatter")}</div>${book.loanedTo ? `<div class="loan-badge">Utlånt til ${escapeText(book.loanedTo)}</div>` : ""}<div class="book-meta"><span>${escapeText(book.genre || book.series || "—")}</span>${formatIcons(book.format)}</div></div>`;
+    if (hasEpub(book)) {
+      const readButton = document.createElement("button");
+      readButton.type = "button";
+      readButton.className = "read-epub-button";
+      readButton.textContent = "Les";
+      readButton.title = "Les EPUB i appen";
+      readButton.setAttribute("aria-label", `Les ${book.title} i appen`);
+      readButton.addEventListener("click", event => {
+        event.stopPropagation();
+        openEpubReader(book);
+      });
+      const formatIcons = card.querySelector(".format-icons");
+      const formatActions = document.createElement("span");
+      formatActions.className = "book-format-actions";
+      formatIcons.replaceWith(formatActions);
+      formatActions.append(formatIcons, readButton);
+    }
     let previewTimer;
     card.addEventListener("mouseenter", () => {
       previewTimer = setTimeout(() => {
@@ -262,7 +414,7 @@ function renderBooks() {
         await api(`/api/books/${encodeURIComponent(book.id)}`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ...book, read: true, readYear: new Date().getFullYear() })
+          body: JSON.stringify({ ...book, read: true, readYear: new Date().getFullYear(), readMonth: new Date().getMonth() + 1 })
         });
         await refresh();
       } catch (error) {
@@ -273,6 +425,10 @@ function renderBooks() {
     });
     card.addEventListener("click", event => { if (!event.target.matches("input")) openBook(book); });
     grid.append(card);
+    if (++renderedCount % 24 === 0) {
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      if (renderVersion !== bookRenderVersion) return;
+    }
   }
   updateSelection();
 }
@@ -552,7 +708,7 @@ function renderCurrentlyReading() {
       renderCurrentlyReading();
     }));
     card.querySelector("[data-open]").addEventListener("click", () => openBook(book));
-    card.querySelector("[data-finish]").addEventListener("click", event => updateReadingStatus(book, { read: true, readYear: new Date().getFullYear(), isCurrentlyReading: false }, event.currentTarget));
+    card.querySelector("[data-finish]").addEventListener("click", event => updateReadingStatus(book, { read: true, readYear: new Date().getFullYear(), readMonth: new Date().getMonth() + 1, isCurrentlyReading: false }, event.currentTarget));
     card.querySelector("[data-stop]").addEventListener("click", event => updateReadingStatus(book, { isCurrentlyReading: false }, event.currentTarget));
     container.append(card);
   }
@@ -568,7 +724,9 @@ function rememberSuggestion(id) {
 }
 function scoreNextBookCandidates() {
   const library = libraryBooks();
-  const readBooks = readInstancesOf(library);
+  // A reread can be a useful signal, but counting every read year as a separate
+  // book lets prolific authors dominate the taste profile.
+  const readBooks = library.filter(book => book.read);
   const candidates = library.filter(book => !book.read && !book.isCurrentlyReading);
   const isHarryPotter = book => /harry\s+potter|wizarding\s+world|hogwarts/i.test([book.title, book.series, ...authorsOf(book)].join(" "));
   const weightOf = book => (book.rating > 0 ? 0.3 + book.rating / 5 * 1.4 : 1) * (isHarryPotter(book) ? 0.35 : 1);
@@ -586,22 +744,36 @@ function scoreNextBookCandidates() {
     }, 0);
     return Math.max(-8, Math.min(8, score));
   };
-  const authorWeight = new Map(), authorBest = new Map(), genreWeight = new Map(), seriesWeight = new Map(), seriesBest = new Map(), recentGenres = new Map(), authorCount = new Map();
+  const authorWeight = new Map(), authorBestRead = new Map(), authorBestCurrent = new Map(), authorBestQueued = new Map();
+  const genreWeight = new Map(), seriesWeight = new Map(), seriesQueuePriority = new Map(), recentGenres = new Map(), authorCount = new Map();
   const yearAgo = new Date().getFullYear() - 1;
   const bump = (map, key, value) => map.set(key, (map.get(key) ?? 0) + value);
   const keepBest = (map, key, book) => { if (!map.has(key) || weightOf(book) > weightOf(map.get(key))) map.set(key, book); };
+  const queuedBookIds = new Set(readingQueue.map(book => book.id));
   const tasteSamples = [
-    ...readBooks.map(book => ({ book, placementWeight: 1 })),
-    ...readingQueue.map(book => ({ book, placementWeight: 1.25 - (book.queueTier ?? 0) * 0.1 }))
+    ...readBooks.map(book => ({ book, placementWeight: 1, source: "read" })),
+    ...readingQueue.filter(book => !book.read && !book.isCurrentlyReading).map(book => ({ book, placementWeight: 1.25 - (book.queueTier ?? 0) * 0.1, source: "queued" })),
+    ...library.filter(book => book.isCurrentlyReading && !book.read && !queuedBookIds.has(book.id)).map(book => ({ book, placementWeight: 1.5, source: "current" })),
+    ...readingQueue.filter(book => book.isCurrentlyReading && !book.read).map(book => ({ book, placementWeight: 1.5, source: "current" }))
   ];
-  tasteSamples.forEach(({ book, placementWeight }) => {
+  tasteSamples.forEach(({ book, placementWeight, source }) => {
     const weight = weightOf(book) * placementWeight;
-    authorsOf(book).map(groupKey).filter(Boolean).forEach(author => { bump(authorWeight, author, weight); keepBest(authorBest, author, book); });
+    authorsOf(book).map(groupKey).filter(Boolean).forEach(author => {
+      bump(authorWeight, author, weight);
+      const evidence = source === "read" ? authorBestRead : source === "current" ? authorBestCurrent : authorBestQueued;
+      keepBest(evidence, author, book);
+    });
     genresOf(book).map(groupKey).filter(Boolean).forEach(genre => {
       bump(genreWeight, genre, weight);
       if (book.readYear >= yearAgo) bump(recentGenres, genre, 1);
     });
-    if (book.series && !book.noSeries) { const key = groupKey(book.series); bump(seriesWeight, key, weight); keepBest(seriesBest, key, book); }
+    if (book.series && !book.noSeries && (book.read || book.isCurrentlyReading)) bump(seriesWeight, groupKey(book.series), weight);
+  });
+  readingQueue.forEach(book => {
+    if (!book.series || book.noSeries) return;
+    const key = groupKey(book.series);
+    const priority = Math.max(0, (10 - (book.queueTier ?? 9)) / 10);
+    seriesQueuePriority.set(key, Math.max(seriesQueuePriority.get(key) ?? 0, priority));
   });
   library.forEach(book => authorsOf(book).map(groupKey).filter(Boolean).forEach(author => bump(authorCount, author, 1)));
   const maxGenre = Math.max(1, ...genreWeight.values());
@@ -614,13 +786,25 @@ function scoreNextBookCandidates() {
     const topAuthor = authors.reduce((best, author) => (authorWeight.get(author) ?? 0) > (authorWeight.get(best) ?? 0) ? author : best, authors[0]);
     const authorValue = topAuthor ? authorWeight.get(topAuthor) ?? 0 : 0;
     if (authorValue > 0) {
-      score += Math.log2(1 + authorValue) * 2.4;
-      reasons.push(`Du har lest «${authorBest.get(topAuthor).title}» av samme forfatter`);
+      // Saturate this signal: a long backlist should not drown out series progress.
+      score += 3.2 * authorValue / (authorValue + 4);
+      if (authorValue >= 0.6) {
+        const readEvidence = authorBestRead.get(topAuthor);
+        const currentEvidence = authorBestCurrent.get(topAuthor);
+        const queuedEvidence = authorBestQueued.get(topAuthor);
+        if (readEvidence) reasons.push(`Du har lest «${readEvidence.title}» av samme forfatter`);
+        else if (currentEvidence) reasons.push(`Du leser nå «${currentEvidence.title}» av samme forfatter`);
+        else if (queuedEvidence) reasons.push(`Du har «${queuedEvidence.title}» av samme forfatter i lesekøen`);
+      }
     }
     const seriesKey = book.series && !book.noSeries ? groupKey(book.series) : "";
     if (seriesKey && seriesWeight.has(seriesKey)) {
-      score += 2.5 + Math.log2(1 + seriesWeight.get(seriesKey));
-      reasons.push(`Fortsetter serien ${book.series}`);
+      // Give an unfinished series a clear continuation bonus while keeping it bounded.
+      score += 4 + Math.min(2.5, seriesWeight.get(seriesKey) * 0.35);
+      reasons.push(`Fortsetter serien ${book.series} du har begynt på`);
+    } else if (seriesKey && seriesQueuePriority.has(seriesKey)) {
+      score += 0.4 + seriesQueuePriority.get(seriesKey) * 1.1;
+      if (seriesQueuePriority.get(seriesKey) >= 0.5) reasons.push(`Du har prioritert bøker i serien ${book.series}`);
     }
     const genres = genresOf(book).map(groupKey).filter(Boolean);
     const genreShares = genres.map(genre => (genreWeight.get(genre) ?? 0) / maxGenre).sort((a, b) => b - a).slice(0, 2);
@@ -631,17 +815,18 @@ function scoreNextBookCandidates() {
     }
     const trend = genres.reduce((best, genre) => Math.max(best, (recentGenres.get(genre) ?? 0) / maxRecent), 0);
     if (trend > 0) { score += trend * 1.2; if (trend >= 0.5) reasons.push("Populær sjanger hos deg det siste året"); }
-    const popularity = Math.log2(1 + (topAuthor ? authorCount.get(topAuthor) ?? 0 : 0));
-    score += popularity * 0.5;
-    if (popularity >= 2) reasons.push("Forfatter som er populær i samlingen din");
+    const authorBreadth = Math.log2(1 + (topAuthor ? authorCount.get(topAuthor) ?? 0 : 0));
+    score += Math.min(0.65, authorBreadth * 0.18);
+    if (authorBreadth >= 2) reasons.push("Forfatter som er populær i samlingen din");
     if (tierById.has(book.id)) {
       const tier = tierById.get(book.id);
       score += (10 - tier) / 10 * 2;
       if (tier <= 1) reasons.push("Står høyt oppe i lesekøen din");
     }
-    if (book.rating > 0) score += (book.rating - 3) * 0.4;
+    // Personal ratings are a signal from books already read, never from candidates.
     if (book.popularityRating > 0) {
-      score += (book.popularityRating - 3.5) * 1.2 + Math.log10(1 + (book.popularityCount ?? 0)) * 0.4;
+      const publicRating = (book.popularityRating - 3.5) * 0.35 + Math.log10(1 + (book.popularityCount ?? 0)) * 0.12;
+      score += Math.max(-0.4, Math.min(0.8, publicRating));
       if (book.popularityRating >= 4) reasons.push(`Populær: ${book.popularityRating.toLocaleString("no", { maximumFractionDigits: 1 })} ★${book.popularityCount ? ` fra ${book.popularityCount.toLocaleString("no")} vurderinger` : ""}`);
     }
     score += feedbackScore(book);
@@ -684,7 +869,20 @@ function pickNextBook(excludeId = null) {
   let pool = scored.filter(item => item.book.id !== excludeId && !recent.has(item.book.id));
   if (pool.length < 3) pool = scored.filter(item => item.book.id !== excludeId);
   if (!pool.length) pool = scored;
-  const top = pool.slice(0, surprise ? 40 : 20);
+  // Keep the random draw broad: the raw ranking can otherwise be filled with
+  // many neighboring titles from one author or one long series.
+  const diversified = [];
+  const authorCounts = new Map();
+  const seriesCounts = new Map();
+  for (const item of pool) {
+    const author = groupKey(authorsOf(item.book)[0] || "");
+    const series = item.book.series && !item.book.noSeries ? groupKey(item.book.series) : "";
+    if ((author && (authorCounts.get(author) ?? 0) >= 3) || (series && (seriesCounts.get(series) ?? 0) >= 2)) continue;
+    diversified.push(item);
+    if (author) authorCounts.set(author, (authorCounts.get(author) ?? 0) + 1);
+    if (series) seriesCounts.set(series, (seriesCounts.get(series) ?? 0) + 1);
+  }
+  const top = diversified.slice(0, surprise ? 40 : 20);
   const weights = top.map(item => Math.exp((item.score - top[0].score) / (surprise ? 8 : 3.5)));
   let roll = Math.random() * weights.reduce((sum, weight) => sum + weight, 0);
   const index = weights.findIndex(weight => (roll -= weight) <= 0);
@@ -936,6 +1134,7 @@ function popularityChip(book, inline = false) {
   return `<span class="popularity-chip${inline ? " inline" : ""}" title="Populæritet: ${rating} av 5${votes}"><i aria-hidden="true">★</i>${rating}</span>`;
 }
 function switchView(view) {
+  closeMobileNavigation();
   document.querySelectorAll(".nav-link").forEach(button => button.classList.toggle("active", button.dataset.view === view));
   ["library", "approval", "notInteresting", "readingQueue", "ratings", "groups", "statistics", "openlibraryReview", "wishlist"].forEach(name => {
     const section = byId(`${name}View`);
@@ -952,6 +1151,35 @@ function switchView(view) {
   if (view === "statistics") renderStatistics();
   if (view === "openlibraryReview") renderOpenLibraryUnmatched();
 }
+function closeMobileNavigation() {
+  document.body.classList.remove("mobile-nav-open");
+  const toggle = byId("mobileMenuToggle");
+  const sidebar = byId("appSidebar");
+  if (toggle) toggle.setAttribute("aria-expanded", "false");
+  if (toggle) toggle.setAttribute("aria-label", "Åpne meny");
+  if (sidebar && window.matchMedia("(max-width: 800px)").matches) sidebar.inert = true;
+}
+function syncMobileNavigation() {
+  const mobile = window.matchMedia("(max-width: 800px)").matches;
+  const sidebar = byId("appSidebar");
+  if (sidebar) sidebar.inert = mobile && !document.body.classList.contains("mobile-nav-open");
+  if (!mobile) closeMobileNavigation();
+}
+byId("mobileMenuToggle")?.addEventListener("click", () => {
+  const open = !document.body.classList.contains("mobile-nav-open");
+  document.body.classList.toggle("mobile-nav-open", open);
+  byId("mobileMenuToggle").setAttribute("aria-expanded", String(open));
+  byId("mobileMenuToggle").setAttribute("aria-label", open ? "Lukk meny" : "Åpne meny");
+  const sidebar = byId("appSidebar");
+  if (sidebar) sidebar.inert = !open;
+});
+byId("mobileNavBackdrop")?.addEventListener("click", closeMobileNavigation);
+byId("appSidebar")?.addEventListener("click", event => {
+  if (event.target.closest("button, a")) closeMobileNavigation();
+});
+window.addEventListener("resize", syncMobileNavigation);
+window.addEventListener("keydown", event => { if (event.key === "Escape") closeMobileNavigation(); });
+syncMobileNavigation();
 function renderOpenLibraryUnmatched() {
   const list = byId("openLibraryUnmatchedList");
   const empty = byId("openLibraryUnmatchedEmpty");
@@ -972,6 +1200,7 @@ function renderOpenLibraryUnmatched() {
   byId("openLibraryUnmatchedTabCount").textContent = visibleUnmatchedBooks.length;
   renderMissingPages();
   renderMissingReadYear();
+  renderMissingReadMonth();
   renderMissingCovers();
   renderDuplicates();
   if (typeof renderLoans === "function") renderLoans();
@@ -1208,11 +1437,31 @@ function renderMissingReadYear() {
     list.append(card);
   });
 }
+function renderMissingReadMonth() {
+  const list = byId("missingReadMonthList");
+  if (!list) return;
+  const booksMissingMonth = libraryBooks()
+    .filter(book => book.read && Number.isInteger(book.readYear) && book.readYear >= 2026
+      && !(Number.isInteger(book.readMonth) && book.readMonth >= 1 && book.readMonth <= 12))
+    .sort((a, b) => bookCollator.compare(a.title, b.title));
+  list.replaceChildren();
+  byId("missingReadMonthEmpty").classList.toggle("hidden", booksMissingMonth.length > 0);
+  byId("missingReadMonthCount").textContent = booksMissingMonth.length;
+  booksMissingMonth.forEach(book => {
+    const card = document.createElement("button");
+    card.type = "button";
+    card.className = "group-card openlibrary-review-card";
+    card.innerHTML = `<h3>${escapeText(book.title)}</h3><p>${escapeText(authorsOf(book).join(", ") || "Ukjent forfatter")}</p><small>Lest i ${book.readYear} · Klikk for å legge inn lesemåned</small>`;
+    card.addEventListener("click", () => openBook(book));
+    list.append(card);
+  });
+}
 function setReviewKind(kind) {
   reviewViewKind = kind;
   byId("openLibraryUnmatchedPanel").classList.toggle("hidden", kind !== "unmatched");
   byId("missingPagesPanel").classList.toggle("hidden", kind !== "missingPages");
   byId("missingReadYearPanel").classList.toggle("hidden", kind !== "missingReadYear");
+  byId("missingReadMonthPanel").classList.toggle("hidden", kind !== "missingReadMonth");
   byId("missingCoversPanel").classList.toggle("hidden", kind !== "missingCovers");
   byId("duplicatesPanel").classList.toggle("hidden", kind !== "duplicates");
   byId("loansPanel").classList.toggle("hidden", kind !== "loans");
@@ -1563,7 +1812,7 @@ function renderGroupCards() {
     container.append(card);
   });
 }
-function openBook(book = null, lookupSource = "all") {
+function openBook(book = null, lookupSource = "all", defaultFormat = "Ebook") {
   wishlistBookMode = false;
   byId("bookForm").reset();
   byId("bookForm").querySelectorAll("input, select, textarea").forEach(control => { control.disabled = !isAuthed; });
@@ -1582,7 +1831,7 @@ function openBook(book = null, lookupSource = "all") {
   byId("bookSeries").value = book?.series || "";
   byId("bookPages").value = book?.pageCount || "";
   byId("bookRating").value = Number.isFinite(book?.rating) ? book.rating : "";
-  byId("bookFormat").value = book?.format || "Ebook";
+  byId("bookFormat").value = book?.format || defaultFormat;
   byId("bookCover").value = book?.coverUrl || "";
   byId("bookNoSeries").checked = !!book?.noSeries;
   byId("bookRead").checked = !!book?.read;
@@ -1592,6 +1841,7 @@ function openBook(book = null, lookupSource = "all") {
   byId("bookCurrentlyReading").disabled = !!book?.read || !!book?.notInteresting || !!book?.pendingApproval;
   byId("bookNotInteresting").checked = !!book?.notInteresting;
   byId("bookReadYear").value = book?.readYear ?? "";
+  byId("bookReadMonth").value = book?.readMonth ?? "";
   byId("readYearField").classList.toggle("hidden", !book?.read);
   byId("bookLoanedTo").value = book?.loanedTo || "";
   byId("bookLoanedDate").value = book?.loanedDate || "";
@@ -1651,6 +1901,7 @@ byId("search").addEventListener("input", () => { updateSearchSuggestions(); rend
 byId("sortSelect").addEventListener("change", renderBooks);
 byId("readFilter").addEventListener("change", renderBooks);
 byId("formatFilter").addEventListener("change", renderBooks);
+byId("epubFilter").addEventListener("change", renderBooks);
 byId("genreFilter").addEventListener("change", renderBooks);
 byId("groupSelect").addEventListener("change", renderBooks);
 byId("autoSortQueueButton").addEventListener("click", async event => {
@@ -1846,7 +2097,15 @@ byId("bookRead").addEventListener("change", event => {
   const yearField = byId("bookReadYear");
   if (event.currentTarget.checked && !yearField.value)
     yearField.value = new Date().getFullYear();
+  if (event.currentTarget.checked && !byId("bookReadMonth").value)
+    byId("bookReadMonth").value = new Date().getMonth() + 1;
   byId("readYearField").classList.toggle("hidden", !event.currentTarget.checked);
+});
+byId("bookReadYear").addEventListener("change", () => {
+  const now = new Date();
+  if (Number(byId("bookReadYear").value) !== now.getFullYear()
+    && Number(byId("bookReadMonth").value) === now.getMonth() + 1)
+    byId("bookReadMonth").value = "";
 });
 ["bookRead", "bookNotInteresting"].forEach(id => byId(id).addEventListener("change", () => {
   const current = byId("bookCurrentlyReading");
@@ -1874,6 +2133,7 @@ byId("bookForm").addEventListener("submit", async event => {
     currentPage: byId("bookCurrentlyReading").checked ? Number(byId("bookCurrentPage").value) || null : null,
     notInteresting: byId("bookNotInteresting").checked,
     readYear: byId("bookRead").checked && byId("bookReadYear").value ? Number(byId("bookReadYear").value) : null,
+    readMonth: byId("bookRead").checked && byId("bookReadMonth").value ? Number(byId("bookReadMonth").value) : null,
     loanedTo: byId("bookLoanedTo").value.trim() || null,
     loanedDate: byId("bookLoanedTo").value.trim() && byId("bookLoanedDate").value || null,
     loanDueDate: byId("bookLoanedTo").value.trim() && byId("bookLoanDueDate").value || null
@@ -1909,7 +2169,13 @@ byId("readAgain").addEventListener("click", async () => {
   const id = byId("bookId").value;
   const year = Number(prompt("Hvilket år leste du boken på nytt?", String(new Date().getFullYear())));
   if (!id || !Number.isInteger(year) || year < 1000 || year > 2100) return;
-  try { await api(`/api/books/${encodeURIComponent(id)}/read-again?year=${year}`, { method: "POST" }); byId("bookDialog").close(); await refresh(); toast("Gjennomlesingen er registrert."); }
+  const defaultMonth = year === new Date().getFullYear() ? String(new Date().getMonth() + 1) : "";
+  const monthText = prompt("Hvilken måned? Skriv 1–12, eller la stå tom hvis du ikke vet.", defaultMonth);
+  if (monthText === null) return;
+  const month = monthText.trim() ? Number(monthText) : null;
+  if (month !== null && (!Number.isInteger(month) || month < 1 || month > 12)) return toast("Måned må være mellom 1 og 12.");
+  const monthQuery = month === null ? "" : `&month=${month}`;
+  try { await api(`/api/books/${encodeURIComponent(id)}/read-again?year=${year}${monthQuery}`, { method: "POST" }); byId("bookDialog").close(); await refresh(); toast("Gjennomlesingen er registrert."); }
   catch (error) { reportError(error); }
 });
 byId("clearSelection").addEventListener("click", () => { selected.clear(); renderBooks(); });
@@ -1935,7 +2201,7 @@ byId("bulkApply").addEventListener("click", async event => {
     try {
       if (action === "delete") { await api(`/api/books/${encodeURIComponent(book.id)}`, { method: "DELETE" }); continue; }
       const changes = {
-        read: action === "read" ? { read: true, readYear: book.readYear || new Date().getFullYear(), isCurrentlyReading: false } : undefined,
+        read: action === "read" ? { read: true, readYear: book.readYear || new Date().getFullYear(), readMonth: book.readYear === new Date().getFullYear() ? new Date().getMonth() + 1 : null, isCurrentlyReading: false } : undefined,
         unread: { read: false, readYear: null },
         format: { format: value },
         genre: { genre: value },
@@ -2391,7 +2657,7 @@ byId("scanButton").addEventListener("click", async () => {
         if (codes.length) {
           stopScanner();
           dialog.close();
-          openBook();
+          openBook(null, "all", "Physical");
           byId("lookupQuery").value = codes[0].rawValue;
           try { await lookup(codes[0].rawValue); }
           catch (error) { reportError(error); }
@@ -2412,7 +2678,7 @@ byId("manualLookup").addEventListener("click", async () => {
   const isbn = byId("manualIsbn").value.trim();
   if (!isbn) return toast("Skriv inn ISBN først.");
   byId("scanDialog").close();
-  openBook();
+  openBook(null, "all", "Physical");
   byId("lookupQuery").value = isbn;
   try { await lookup(isbn); } catch (error) { reportError(error); }
 });

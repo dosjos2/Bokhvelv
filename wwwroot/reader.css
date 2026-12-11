@@ -1,0 +1,14 @@
+.reader-dialog{position:fixed;inset:0;width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:#f7f6f2;color:#25273a}
+.reader-dialog::backdrop{background:#171724}
+.reader-toolbar{position:relative;z-index:2;display:flex;align-items:center;gap:12px;min-height:58px;padding:9px max(16px,env(safe-area-inset-left));background:#fff;border-bottom:1px solid #e9e8e2}
+.reader-toolbar strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;font:700 13px Manrope,sans-serif}
+.reader-toolbar span{color:#77798a;font-size:11px;min-width:42px;text-align:center}
+.reader-status{position:absolute;z-index:2;left:50%;top:58px;transform:translateX(-50%);display:flex;align-items:center;gap:10px;max-width:min(90vw,520px);margin:0;padding:8px 12px;background:#fff;color:#77798a;border-radius:0 0 8px 8px;font-size:11px;box-shadow:0 3px 10px #25273a12}
+.reader-status span:empty{display:none}
+.reader-status progress{width:110px;height:7px;accent-color:#5b4bc4}
+.reader-view{height:calc(100dvh - 58px);width:min(100%,1100px);margin:0 auto;background:#fff;box-shadow:0 0 25px #25273a0d}
+.reader-view iframe{border:0}
+.book-format-actions{display:inline-flex;align-items:center;gap:5px}
+.read-epub-button{width:auto;margin:0;padding:3px 7px;border:0;border-radius:5px;background:#5b4bc4;color:#fff;font:600 9px "DM Sans",sans-serif;line-height:1.3;cursor:pointer}
+.read-epub-button:hover{background:#493aa8}
+@media(max-width:600px){.reader-toolbar{gap:6px;padding:8px}.reader-toolbar strong{font-size:11px}.reader-toolbar .quiet-button{padding:7px 9px;font-size:10px}.reader-view{height:calc(100dvh - 54px)}}

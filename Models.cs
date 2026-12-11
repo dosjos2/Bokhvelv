@@ -14,6 +14,7 @@ public sealed class Book
     public string Publisher { get; set; } = "";
     public int? PageCount { get; set; }
     public int? EpubPositions { get; set; }
+    public string? EpubLocation { get; set; }
     public string? EbookFileName { get; set; }
     public List<string> AdditionalEbookPaths { get; set; } = [];
     public string AmazonAsin { get; set; } = "";
@@ -28,7 +29,9 @@ public sealed class Book
     public bool PendingApproval { get; set; }
     public int? QueueTier { get; set; }
     public int? ReadYear { get; set; }
+    public int? ReadMonth { get; set; }
     public List<int> ReadYears { get; set; } = [];
+    public List<ReadHistoryEntry> ReadHistory { get; set; } = [];
     public double? Rating { get; set; }
     public string? EbookPath { get; set; }
     public double? PopularityRating { get; set; }
@@ -66,7 +69,8 @@ public sealed record BookCollectionBookRequest(string BookId);
 public sealed record MergeDuplicateBooksRequest(string KeepBookId, List<string> RemoveBookIds, Book MergedBook);
 public sealed record SuggestionFeedbackRequest(string BookId, int Preference);
 public sealed record SuggestionFeedback(string BookId, int Preference, string Title, List<string> Authors, string Genre, string Series, DateTime UpdatedAt);
-public sealed record ReadOccurrence(string BookId, int Year);
+public sealed record ReadOccurrence(string BookId, int Year, int? Month = null);
+public sealed record ReadHistoryEntry(int Year, int? Month);
 public sealed record RecommendedBook(Book Book, string Series, bool SeriesVerified = false);
 public sealed class SeriesBookScanState
 {
